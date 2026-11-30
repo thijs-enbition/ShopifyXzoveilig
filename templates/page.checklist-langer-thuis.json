@@ -124,5 +124,6 @@
       }
     }
   },
-  "order": ["main"]
+  "order": ["main"],
+  "layout": "checklist"
 }
