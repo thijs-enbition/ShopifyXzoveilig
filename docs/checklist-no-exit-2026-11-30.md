@@ -16,6 +16,16 @@ The layout is called `checklist`, not `checklist-langer-thuis`: the section is g
 for Mijn Thuis / Veilig Onderweg checklists), so any future checklist template gets the same shell by setting
 `"layout": "checklist"`. Precedent for a per-template layout: `templates/password.json` -> `layout/password.liquid`.
 
+## Exception: one link after a successful submit (2026-11-30)
+
+The success box (`.zvc-ok` in `sections/zv-checklist.liquid`) now carries a second, lighter line: "Wilt u ook
+verder kijken op onze site? Bekijk onze oplossingen." with a plain same-tab link to `zv-route` key `oplossingen`
+(`/pages/oplossingen`). It is hidden with the box until the form is sent, so the page still has no way off while
+the visitor is filling it in; after submit it is the only way forward (there is no header or footer). The thank-you
+line stays bold, the extra line is `font-weight:400`, and the link is the same green (`#256b45`) underlined. The
+submit JS only un-hides the box and never rewrites its text, so the sentence survives. Not part of the
+`success_text` setting: it is theme markup, so editing the setting changes the thank-you line only.
+
 ## Left on purpose
 
 - `{{ 'zv-contact-fab.css' | asset_url | stylesheet_tag }}` is still in `<head>` (identical to `theme.liquid`). It
