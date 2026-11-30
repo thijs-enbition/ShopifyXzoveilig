@@ -1485,13 +1485,13 @@
 }
 /* Trustpilot mention under the step bar (2026-11-24). Class prefix is .ovtp, NOT .ovtrust: .ovtrust is the
    checkout trust-badge row further down, and its `.ovtrust span` / `.ovtrust svg` rules would hit these stars. */
-.ovtp { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; color:var(--muted); margin:14px 0 0; }
+.ovtp { display:flex; align-items:center; gap:10px; font-size:16px; font-weight:500; color:var(--muted); margin:18px 0 0; }
 .ovtp a { color:inherit; text-decoration:none; }
 .ovtp a:hover { text-decoration:underline; }
 .ovtp b { color:var(--ink); font-weight:800; }
-.ovtp-stars { display:inline-flex; gap:2px; }
-.ovtp-stars .tp-star { width:15px; height:15px; border-radius:3px; background:#00b67a; display:grid; place-items:center; }
-.ovtp-stars .tp-star svg { width:10px; height:10px; color:#fff; }
+.ovtp-stars { display:inline-flex; gap:3px; }
+.ovtp-stars .tp-star { width:20px; height:20px; border-radius:4px; background:#00b67a; display:grid; place-items:center; }
+.ovtp-stars .tp-star svg { width:13px; height:13px; color:#fff; }
 .ovtp-stars .tp-star.off { background:#d8cdb4; }
 {% endstylesheet %}
 

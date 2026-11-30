@@ -33,3 +33,22 @@ count and "beoordelingen op Trustpilot", linked to the Trustpilot page.
 (desktop) / 18px (mobile) above the first cost card, 15px stars, `#00b67a` fill, no border/background/shadow; the
 old `.ovtrust` badge row computes exactly as before; no `.reviews` / `#ervaringen` element and no "Wat onze klanten
 zeggen" text; no horizontal overflow at 1440 or 390. At 390px wide the sentence wraps to two lines.
+
+## Size bump (2026-11-30)
+
+Thijs asked for the strip to be bigger. CSS only, `.ovtp*` rules in `sections/zv-checkout-overview.liquid`, no markup
+or settings change: font 13 -> 16px, stars 15 -> 20px (glyph 10 -> 13px, radius 3 -> 4px), star gap 2 -> 3px, item gap
+8 -> 10px, top margin 14 -> 18px.
+
+Measured on a disposable theme (deleted afterwards), same page with the old values injected for the before/after:
+
+| viewport | before | after |
+|---|---|---|
+| 1440 | 1 line, 20px tall | 1 line, 24px tall, no overflow |
+| 390 | 2 lines | 2 lines ("4,7 Uitstekend · 650" / "beoordelingen op Trustpilot"), no overflow |
+| 360 | 2 lines | 3 lines, no overflow |
+
+One line on a phone is not reachable at any readable size (the sentence is ~320px at 13px, the room beside the stars
+~260px), so 2 lines at 390 is the floor. The break lands after "650", which separates the number from its noun. A
+`white-space:nowrap` wrapper around "650 beoordelingen" would fix that at 390 but makes it 3 lines at 16px, and it
+needs a markup change, so it was left out.
