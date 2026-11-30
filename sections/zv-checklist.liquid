@@ -106,7 +106,10 @@
             <p class="zvc-empty">Deze checklist heeft nog geen vragen. Voeg een rubriek en vraagblokken toe in de sectie-instellingen.</p>
           {%- endif -%}
         {%- else -%}
-          <div id="zvc-ok-{{ section.id }}" class="zvc-ok" role="status" tabindex="-1" hidden>{{ section.settings.success_text | default: 'Bedankt! U ontvangt binnen enkele minuten een e-mail met uw persoonlijke checklist-resultaten.' | escape }}</div>
+          <div id="zvc-ok-{{ section.id }}" class="zvc-ok" role="status" tabindex="-1" hidden>
+            {{ section.settings.success_text | default: 'Bedankt! U ontvangt binnen enkele minuten een e-mail met uw persoonlijke checklist-resultaten.' | escape }}
+            <span class="zvc-ok-more">Wilt u ook verder kijken op onze site? Bekijk onze <a href="{% render 'zv-route', key: 'oplossingen' %}">oplossingen</a>.</span>
+          </div>
           <div id="zvc-err-{{ section.id }}" class="zvc-err" role="alert" hidden>Controleer even de gemarkeerde vragen en velden en probeer het opnieuw.</div>
           <div id="zvc-err-server-{{ section.id }}" class="zvc-err" role="alert" tabindex="-1" hidden>Er ging iets mis bij het versturen. Probeer het over een moment opnieuw, of bel ons direct op <a href="tel:0881221111">088 122 11 11</a>.</div>
 
@@ -208,6 +211,8 @@
 .zv-checklist .btn[disabled] { opacity:.6; cursor:default; }
 .zv-checklist .zvc-ok { background:rgba(47,143,91,.1); border:1px solid rgba(47,143,91,.4); border-radius:12px; padding:18px 20px; color:#256b45; font-size:16px; font-weight:700; line-height:1.5; }
 .zv-checklist .zvc-ok:focus { outline:2px solid var(--ok); outline-offset:3px; }
+.zv-checklist .zvc-ok .zvc-ok-more { display:block; margin-top:10px; font-weight:400; }
+.zv-checklist .zvc-ok a { color:#256b45; text-decoration:underline; }
 .zv-checklist .zvc-err { margin-bottom:16px; background:rgba(197,46,47,.08); border:1px solid rgba(197,46,47,.35); border-radius:12px; padding:13px 16px; color:#9a2b2b; font-size:14px; font-weight:700; }
 .zv-checklist .zvc-err a { color:#9a2b2b; text-decoration:underline; }
 .zv-checklist .zvc-err:focus { outline:2px solid var(--bad); outline-offset:3px; }
