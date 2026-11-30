@@ -49,6 +49,21 @@
 .zv-vergelijk .pm-card.on, .zv-vergelijk .pm-card[aria-pressed="true"] { background:var(--indigo-deep); border-color:var(--indigo-deep); }
 .zv-vergelijk .pm-card.on .pm-card__t, .zv-vergelijk .pm-card[aria-pressed="true"] .pm-card__t { color:#fff; }
 .zv-vergelijk .pm-card.on .pm-card__q, .zv-vergelijk .pm-card[aria-pressed="true"] .pm-card__q { color:var(--zv-body-on-dark, #d8d2ef); }
+/* Select indicator (2026-11-30): a small circle top-right of each clickable scenario card, so the cards
+   read as clickable before the first click and the selected ones are marked by more than a colour swap.
+   Unselected: outlined circle (--muted-2 on the paper card = 3.4:1, WCAG 1.4.11). Selected: the same green
+   check as the comparison table's .yes (same <svg>, --ok, same 14% green tint), on white so it holds on the
+   dark selected card. Additive: the background/text swap above is unchanged. Only the matcher's <button>
+   cards carry .pm-card__chk, so the static Mijn Thuis tiles on Vergelijk pakketten (.pm-card--static) get none. */
+.zv-vergelijk .pm-card { position:relative; }
+.zv-vergelijk .pm-card__chk { position:absolute; top:16px; right:16px; width:22px; height:22px; box-sizing:border-box; border:2px solid var(--muted-2); border-radius:50%; display:grid; place-items:center; color:var(--ok); pointer-events:none; transition:border-color .15s; }
+.zv-vergelijk .pm-card__chk svg { width:13px; height:13px; opacity:0; transform:scale(.6); transition:opacity .15s,transform .15s; }
+.zv-vergelijk .pm-card__chk + .pm-card__t { padding-right:32px; }
+.zv-vergelijk .pm-card:focus-visible .pm-card__chk { border-color:var(--indigo); }
+@media (hover:hover){ .zv-vergelijk .pm-card:hover .pm-card__chk { border-color:var(--indigo); } } /* not on touch: :hover sticks after a tap and would leave a deselected card half-marked */
+.zv-vergelijk .pm-card.on .pm-card__chk, .zv-vergelijk .pm-card[aria-pressed="true"] .pm-card__chk { border-color:#fff; background:linear-gradient(rgba(47,143,91,.14),rgba(47,143,91,.14)),#fff; }
+.zv-vergelijk .pm-card.on .pm-card__chk svg, .zv-vergelijk .pm-card[aria-pressed="true"] .pm-card__chk svg { opacity:1; transform:none; }
+@media (prefers-reduced-motion:reduce){ .zv-vergelijk .pm-card__chk, .zv-vergelijk .pm-card__chk svg { transition:none; } }
 @media(max-width:900px){ .zv-vergelijk .pm-card { flex-basis:calc(50% - 7px); } }
 @media(max-width:600px){ .zv-vergelijk .pm-card { flex-basis:100%; min-width:0; } }
 /* Mijn Thuis scenario tiles: informational only, not click-to-match like the pakket-matcher's. */

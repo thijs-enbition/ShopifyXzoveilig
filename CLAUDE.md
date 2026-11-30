@@ -247,6 +247,15 @@ its own package cards and links here via `zv-route` key `vergelijk-pakketten`.
   among the selected cards, i.e. the smallest package that covers all of them (inzicht < zeker <
   beschermd). A `lead_only_pkgs` package (Mijn Thuis Vista) wins only with strictly more selected
   cards than every other package; otherwise it is excluded. Zero selected → nothing highlighted.
+- **Select indicator (2026-11-30).** Every scenario `<button class="pm-card">` carries a decorative
+  `.pm-card__chk` circle top-right: outlined when unselected, the green check (same `<svg>` as the
+  comparison table's `.yes`, built once as `check_svg` in `snippets/zv-pakket-matcher.liquid`) on a white
+  disc when selected. It is pure CSS off the existing `aria-pressed` / `.on` state, so the JS and the
+  background/text swap are unchanged, and `aria-pressed` stays the accessible state. The snippet is shared by
+  Oplossingen (Langer Thuis 8 cards, Mijn Thuis 9) and Vergelijk pakketten (Langer Thuis 8), so all get it.
+  **The page-local Mijn Thuis tiles on Vergelijk pakketten (`pm-card--static`, plain `<div>`s in
+  `sections/vergelijk-pakketten.liquid`) deliberately have none**: they aren't clickable, and a circle would
+  promise a selection that does nothing. If they ever become selectable, add the span there too.
 - The advice bar's add-to-cart resolves package → real product through the same
   `custom.finder_key` metafield mapping the Overzicht page uses (`aware`→inzicht, `aware_plus`→zeker,
   `care`→beschermd) over the config handles of the line the `collection` setting names (default

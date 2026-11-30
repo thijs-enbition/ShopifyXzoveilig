@@ -90,7 +90,13 @@
 {%- endcomment -%}
 
 {%- liquid
-  assign check = '<span class="yes"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>'
+  comment
+    check_svg is the one green-check icon of this matcher: the comparison table wraps it in
+    .yes (`check`), and each scenario card's selected-state indicator (.pm-card__chk) reuses
+    the very same <svg>, so the two can't drift apart.
+  endcomment
+  assign check_svg = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  assign check = '<span class="yes">' | append: check_svg | append: '</span>'
   assign no = '<span class="no" aria-hidden="true">–</span>'
   assign arrow = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   assign opl = opl_url | default: '/pages/oplossingen'
@@ -203,6 +209,8 @@
                 {%- assign b_row = b.settings.row | default: '1' -%}
                 {%- if b_row == row_str -%}
                   <button type="button" class="pm-card" aria-pressed="false" data-pm-card data-pm-pkg="{{ b.settings.package }}" {{ b.shopify_attributes }}>
+                    {%- comment -%} select indicator: outlined circle, green check when selected (pure CSS off aria-pressed/.on); decorative, the button's aria-pressed is the accessible state {%- endcomment -%}
+                    <span class="pm-card__chk" aria-hidden="true">{{ check_svg }}</span>
                     <span class="pm-card__t">{{ b.settings.title | escape }}</span>
                     {%- if b.settings.quote != blank -%}<span class="pm-card__q">{{ b.settings.quote | escape }}</span>{%- endif -%}
                   </button>
