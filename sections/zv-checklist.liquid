@@ -86,7 +86,7 @@
 <div class="zv-checklist">
   <section class="page-hero">
     <div class="wrap">
-      <div class="crumbs"><a href="{% render 'zv-route', key: 'home' %}">Home</a> <span>›</span> <b>{{ section.settings.crumb | default: 'Checklist' | escape }}</b></div>
+      <div class="crumbs"><span>Home</span> <span>›</span> <b>{{ section.settings.crumb | default: 'Checklist' | escape }}</b></div>
       {%- if section.settings.eyebrow != blank -%}
         <span class="eyebrow">{{ section.settings.eyebrow | escape }}</span>
       {%- endif -%}
