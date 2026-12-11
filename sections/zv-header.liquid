@@ -25,6 +25,7 @@
   endfor
 -%}
 {%- capture zv_header_cta_fallback -%}{% render 'zv-route', key: 'contact' %}{%- endcapture -%}
+{%- capture zv_header_cta2_fallback -%}https://offerte.zoveilig.nl{%- endcapture -%}
 
 <div class="util">
   <div class="wrap">
@@ -87,6 +88,11 @@
 
       {%- if section.settings.cta_text != blank -%}
         <a class="btn btn--gold sf-cta-desktop" href="{{ section.settings.cta_link | default: zv_header_cta_fallback }}">{{ section.settings.cta_text }}</a>
+      {%- endif -%}
+
+      {%- if section.settings.cta2_text != blank -%}
+        {%- assign zv_cta2_href = section.settings.cta2_link | default: zv_header_cta2_fallback -%}
+        <a class="btn btn--gold sf-cta-desktop" href="{{ zv_cta2_href }}"{% if zv_cta2_href contains '://' %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ section.settings.cta2_text }}</a>
       {%- endif -%}
 
       {%- comment -%}
@@ -162,6 +168,10 @@
               <div class="sf-drawer__bottom">
                 {%- if section.settings.cta_text != blank -%}
                   <a class="btn btn--gold sf-drawer__cta" href="{{ section.settings.cta_link | default: zv_header_cta_fallback }}">{{ section.settings.cta_text }}</a>
+                {%- endif -%}
+                {%- if section.settings.cta2_text != blank -%}
+                  {%- assign zv_cta2_href = section.settings.cta2_link | default: zv_header_cta2_fallback -%}
+                  <a class="btn btn--gold sf-drawer__cta" href="{{ zv_cta2_href }}"{% if zv_cta2_href contains '://' %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ section.settings.cta2_text }}</a>
                 {%- endif -%}
                 {%- if section.settings.phone != blank -%}
                   <a class="sf-drawer__phone" href="tel:{{ section.settings.phone | remove: ' ' }}">
@@ -257,7 +267,9 @@
     { "type": "link_list", "id": "menu", "label": "Hoofdmenu", "default": "main-menu" },
     { "type": "checkbox", "id": "show_search", "label": "Zoekicoon tonen", "default": true },
     { "type": "text", "id": "cta_text", "label": "Knoptekst", "default": "Zakelijk" },
-    { "type": "url", "id": "cta_link", "label": "Knoplink" }
+    { "type": "url", "id": "cta_link", "label": "Knoplink" },
+    { "type": "text", "id": "cta2_text", "label": "Knoptekst 2", "default": "Offerte" },
+    { "type": "url", "id": "cta2_link", "label": "Knoplink 2", "info": "Leeg laat de link naar offerte.zoveilig.nl staan (zelfde tool als de \"Start je offerte\" link op Oplossingen)." }
   ]
 }
 {% endschema %}
