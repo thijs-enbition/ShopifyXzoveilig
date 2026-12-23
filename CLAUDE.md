@@ -275,16 +275,18 @@ Since 2026-12-23 one wizard with a gate question: Mijn Thuis (alarm/camera decis
 `layout/checklist.liquid`. Full rules, assumptions and open points:
 `docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md`.
 
-- **Step 0 asks for e-mail and phone (both required) and nothing is sent until the result screen.** There, "Wij
+- **Order: gate, questions, e-mail + phone (both required), result.** Nothing is sent until the result screen. There, "Wij
   nemen contact met u op" sends one lead (consent checkbox required) with every question and answer; "Ook meteen
   kopen" opens the Huren/Kopen + cart flow, which sends no lead. **Odoo webhook only** (`ZVLeadWebhook`), no
   `capture-lead`: `lead_type` `offertewizard-mijnthuis` / `offertewizard-langerthuis`, no `name` (never asked). Odoo
   knowing those types is unverified, and with no Supabase copy a rejected lead is lost without a trace.
+- **The visitor never sees the package or products on screen** (Thijs, 2026-12-23), also not in the prefilled contact
+  form: `composition()` goes only into the lead, the cart attribute and, on submit, below the contact message.
 - **Never render the customer's e-mail address or phone number as page text**: the Meta pixel posts surrounding page text on a
   click (measured 2026-12-23 on a test theme, requests intercepted; never live). Inside an `<input>` it doesn't.
 - The cart flow goes to `/cart` → Overzicht, never past it. Only a big project
   (> 4 video products or > 10 magneetcontacten), a product that isn't sellable online, or sensors without
-  an alarm go to `/pages/contact?bron=offertewizard`, prefilled from sessionStorage (e-mail, phone, all answers).
+  an alarm go to `/pages/contact?bron=offertewizard`, prefilled from sessionStorage (e-mail, phone, answers).
 - **Products live in `wizardComponents` in pricing.config.json** (handle + SKU, no price); the wizard
   resolves each through `/products/<handle>.js`, never `all_products`, and names no handle or SKU itself
   (`check_pricing.py` §18). Rented components sync at units x `pkg_qty`, group under Huren and count in

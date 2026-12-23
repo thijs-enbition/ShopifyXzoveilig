@@ -1,10 +1,11 @@
 /* Zo Veilig offertewizard (/pages/zelf-samenstellen, 2026-12-23): Mijn Thuis (route A) en Langer Thuis
    (route B) achter één startvraag. Vragen en rekenregels: Levi's twee beslisbomen.
 
-   Stap 0 vraagt e-mailadres en telefoonnummer; die en de antwoorden blijven in de browser tot de uitkomst.
-   Pas daar gaat er iets weg: "Wij nemen contact met u op" = één lead naar Odoo met de gegevens en alle
-   antwoorden (sendLead), "Ook meteen kopen" = Cart API en /cart, met de antwoorden als cart-attribuut. Groot project, sensoren zonder alarm of
-   een product dat niet online te bestellen is: /pages/contact, vooringevuld.
+   Volgorde: startvraag, vragen, e-mailadres en telefoonnummer, uitkomst. Alles blijft in de browser tot de
+   uitkomst; pakket en producten ziet de bezoeker niet. Pas daar gaat er iets weg: "Wij nemen contact met u op" =
+   één lead naar Odoo met de gegevens en alle antwoorden (sendLead), "Ook meteen kopen" = Cart API en /cart, met de
+   antwoorden als cart-attribuut. Groot project, sensoren zonder alarm of een product dat niet online te bestellen
+   is: /pages/contact, vooringevuld.
    Uitleg, aannames en open punten: docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md.
 
    Producten (handle + SKU), pakketten, prepaid-aantal en regels die meeliften komen uit #zv-pricing-config
@@ -64,7 +65,7 @@
   function $(id) { return root.querySelector('#' + id); }
   var form = $('zvwForm'), bar = $('zvwBar'), count = $('zvwCount'), err = $('zvwErr');
   var nav = $('zvwNav'), back = $('zvwBack'), next = $('zvwNext'), stepNotes = $('zvwStepNotes');
-  var result = $('zvwResult'), modeEl = $('zvwMode'), itemsEl = $('zvwItems'), priceEl = $('zvwPrice');
+  var result = $('zvwResult'), modeEl = $('zvwMode'), priceEl = $('zvwPrice');
   var notesEl = $('zvwNotes'), leadEl = $('zvwLead'), cartErr = $('zvwCartErr'), cartBtn = $('zvwCart'), edit = $('zvwEdit');
   var mailStep = $('zvwMailStep'), mailInput = $('zvwMail'), mailErr = $('zvwMailErr'), telInput = $('zvwTel'), telErr = $('zvwTelErr');
   var askEl = $('zvwAsk'), askForm = $('zvwAskForm'), askOk = $('zvwAskOk'), askErr = $('zvwAskErr'), consent = $('zvwConsent');
@@ -177,11 +178,9 @@
     form.hidden = false;
     steps.forEach(function (s) { s.hidden = s !== stepEl; });
     var onGate = stepEl === gateStep;
-    nav.hidden = false;
-    next.hidden = count.hidden = onGate;
-    bar.style.width = onGate ? '8%' : ((i + 1) / (vis.length + 1) * 100) + '%';
+    nav.hidden = count.hidden = onGate;
+    bar.style.width = onGate ? '4%' : ((i + 1) / (vis.length + 2) * 100) + '%';   // + gegevensstap en uitkomst
     count.textContent = onGate ? '' : 'Vraag ' + (i + 1) + ' van ' + vis.length;
-    next.textContent = i === vis.length - 1 && !onGate ? 'Toon mijn samenstelling' : 'Volgende';
     form.querySelectorAll('[data-zvw-gate]').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-zvw-gate') === gate); });
     var lg = stepEl.querySelector('legend'), who = v('l1');
     if (who && lg.hasAttribute('data-text-' + who)) lg.textContent = lg.getAttribute('data-text-' + who);
@@ -195,8 +194,9 @@
     root.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
   }
 
-  /* ---- Stap 0: e-mailadres en telefoonnummer (alleen in deze browser bewaard) ---- */
-  var email = '', phone = '', mailFromResult = false;
+  /* ---- Gegevensstap: e-mailadres en telefoonnummer, tussen de laatste vraag en de uitkomst (alleen in deze
+     browser bewaard) ---- */
+  var email = '', phone = '', detailsDone = false;   // detailsDone: na "Antwoorden wijzigen" niet nog eens vragen
   try {
     email = window.sessionStorage.getItem(EMAIL_KEY) || '';
     phone = window.sessionStorage.getItem(PHONE_KEY) || '';
@@ -208,13 +208,14 @@
     if (ok) input.removeAttribute('aria-invalid'); else input.setAttribute('aria-invalid', 'true');
     return ok;
   }
-  function showMail(moveFocus) {
+  function showMail() {
     form.hidden = result.hidden = count.hidden = true;
     mark(mailInput, mailErr, true);
     mark(telInput, telErr, true);
     mailStep.hidden = false;
-    bar.style.width = '4%';
-    if (moveFocus) { $('zvwMailH').focus({ preventScroll: true }); toTop(); }
+    bar.style.width = '94%';
+    $('zvwMailH').focus({ preventScroll: true });
+    toTop();
   }
   function mailDone() {
     var mail = mailInput.value.trim(), tel = telInput.value.trim();
@@ -226,9 +227,12 @@
       window.sessionStorage.setItem(EMAIL_KEY, email);
       window.sessionStorage.setItem(PHONE_KEY, phone);
     } catch (x) { /* blijft in het geheugen */ }
-    if (mailFromResult) { mailFromResult = false; showResult(); } else show(gateStep, true);
+    detailsDone = true;
+    showResult();
   }
+  function lastQuestion() { show(visibleSteps().slice(-1)[0], true); }
   $('zvwMailNext').addEventListener('click', mailDone);
+  $('zvwMailBack').addEventListener('click', lastQuestion);
   [[mailInput, mailErr], [telInput, telErr]].forEach(function (f) {
     f[0].addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); mailDone(); } });
     f[0].addEventListener('input', function () { mark(f[0], f[1], true); });
@@ -250,15 +254,13 @@
     }
     var vis = visibleSteps(), i = vis.indexOf(curEl);
     count.textContent = 'Vraag ' + (i + 1) + ' van ' + vis.length;   // een antwoord kan vragen toevoegen of weghalen
-    next.textContent = i === vis.length - 1 ? 'Toon mijn samenstelling' : 'Volgende';
     paintNotes(stepNotes, noteTexts());
   });
   back.addEventListener('click', function () {
-    if (curEl === gateStep) { showMail(true); return; }
     var vis = visibleSteps(), i = vis.indexOf(curEl);
     show(i > 0 ? vis[i - 1] : gateStep, true);
   });
-  edit.addEventListener('click', function () { show(visibleSteps().slice(-1)[0], true); });
+  edit.addEventListener('click', lastQuestion);
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     if (curEl === gateStep) return;
@@ -272,7 +274,7 @@
     // Na teruggaan kan een eerdere vraag erbij gekomen zijn die nog open staat.
     var open = vis.filter(function (s) { return !answered(s); })[0];
     if (open) { show(open, true); missing(open, 'Beantwoord eerst deze vraag.'); return; }
-    showResult();
+    if (detailsDone) showResult(); else showMail();
   });
 
   /* ---- Producten live opzoeken ---- */
@@ -353,28 +355,25 @@
 
   function paintResult() {
     var c = current, empty = !c.fk && !c.parts.length, contactOnly = c.big || c.needsAlarm;
-    var canBuy = !empty && !contactOnly, m = canBuy && buying ? mode() : 'huur', mine = ++run;
+    var canBuy = !empty && !contactOnly, mine = ++run;
     plan = null;
     cartErr.hidden = leadEl.hidden = priceEl.hidden = true;
-    itemsEl.hidden = empty;
     askEl.hidden = contactOnly;
     buyBtn.hidden = !canBuy;
     buyEl.hidden = !canBuy || !buying;
     buyBtn.setAttribute('aria-expanded', String(!buyEl.hidden));
     cartBtn.hidden = false;
     cartBtn.disabled = true;
-    var pkg = c.fk && PACKAGES[c.fk];
+    $('zvwResLead').hidden = contactOnly;   // dan legt het contactblok uit hoe het verder gaat
     $('zvwResLead').textContent = empty ? 'U heeft nog geen producten gekozen. Wijzig uw antwoorden, of laat ons met u meedenken.'
-      : pkg ? 'Bij uw antwoorden past ' + SOLUTION[c.gate] + ' ' + pkg.name + (c.parts.length || c.floors ? ', met deze uitbreiding' + (c.parts.length > 1 ? 'en' : '') + '.' : '.')
-      : 'Deze producten passen bij uw antwoorden.';
-    paintItems(c, m);
+      : 'Daarmee stellen wij een passend pakket voor u samen. Hoe wilt u verder?';
     paintNotes(notesEl, empty ? [] : noteTexts().concat(c.capped ? ['Waar u "6+" koos, rekenen wij met 6. Heeft u er meer nodig? Dan passen wij de samenstelling graag met u aan.'] : []));
     paintAsk();
     if (c.big) return toLead('Dit is een groter project', 'Bij meer dan ' + MAX_VIDEO + ' videoproducten of meer dan ' + MAX_CONTACTS + ' magneetcontacten nemen wij het plan graag eerst met u door. Zo weet u zeker dat alles goed op elkaar aansluit.', 'groot project');
     if (c.needsAlarm) return toLead('Hiervoor is een alarmsysteem nodig', 'De sensoren die u koos, werken alleen samen met een alarmsysteem. Kies bij de eerste vraag "Beide", of vraag ons om advies.', 'sensoren zonder alarmsysteem');
     if (buyEl.hidden) return;
 
-    buildPlan(c, m).then(function (p) {
+    buildPlan(c, mode()).then(function (p) {
       if (mine !== run) return;
       if (p.missing.length || !PKG_QTY) return soldOut(p, mine);
       plan = p;
@@ -390,21 +389,6 @@
     cartBtn.textContent = 'Naar de winkelwagen';
   }
 
-  function paintItems(c, m) {
-    var rows = [], pkg = c.fk && PACKAGES[c.fk];
-    if (pkg) rows.push([1, SOLUTION[c.gate] + ' ' + pkg.name, c.gate === 'mijn-thuis' ? root.getAttribute('data-base-contents') : '']);
-    if (c.floors) rows.push([0, woningValue(c.floors), 'Uitbreiding van uw pakket']);
-    c.parts.forEach(function (p) {
-      var meta = [];
-      if (m === 'koop' && COMPONENTS[p.id] && !COMPONENTS[p.id].koop) meta.push('Alleen te huur');
-      if (OUTDOOR.indexOf(p.id) !== -1) meta.push(p.qty === 1 ? 'Vrij stopcontact nodig' : 'Per camera een vrij stopcontact nodig');
-      rows.push([p.qty, COMPONENTS[p.id] ? COMPONENTS[p.id].name : p.id, meta.join(' · ')]);
-    });
-    itemsEl.innerHTML = rows.map(function (r) {
-      return '<li><span class="q">' + (r[0] ? r[0] + ' ×' : '+') + '</span><span><b>' + esc(r[1]) + '</b>' + (r[2] ? '<small>' + esc(r[2]) + '</small>' : '') + '</span></li>';
-    }).join('');
-  }
-
   // Dezelfde stuksprijzen als "Normaal maandbedrag" en "Eenmalige kosten" op /cart; installatie apart benoemd.
   function paintPrice(p) {
     var month = 0, once = 0;
@@ -418,7 +402,7 @@
     var small = [];
     if (month) small.push('Het maandbedrag betaalt u de eerste ' + PKG_QTY + ' maanden vooruit.');
     if (p.pkg) small.push(p.pkg.installGroup === 'climax' ? 'Exclusief eenmalige installatie door onze monteur.' : 'Exclusief installatie, die kiest u in de winkelwagen.');
-    small.push('Eventuele korting en het bedrag van vandaag ziet u in de winkelwagen.');
+    small.push('De producten, eventuele korting en het bedrag van vandaag ziet u in de winkelwagen.');
     priceEl.innerHTML = '<b>' + esc(amounts.join(' + ')) + '</b><small>' + esc(small.join(' ')) + '</small>';
     priceEl.hidden = false;
   }
@@ -427,7 +411,8 @@
     var names = p.missing.map(function (l) { return l.name; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
     var verb = p.mode === 'koop' ? 'kopen' : 'huren';
     var list = names.length > 1 ? names.slice(0, -1).join(', ') + ' en ' + names[names.length - 1] : names[0];
-    toLead('Dit regelen wij graag samen met u', (list ? list + (names.length > 1 ? ' zijn' : ' is') + ' op dit moment niet online te ' + verb + '.' : 'Deze samenstelling is op dit moment niet online te bestellen.') + ' Vraag advies aan, dan maken wij de samenstelling voor u compleet.', 'niet online te ' + verb + (list ? ' (' + list + ')' : ''));
+    // Welke producten dat zijn staat in de reden (lead), niet op het scherm.
+    toLead('Dit regelen wij graag samen met u', 'Niet alles in uw pakket is op dit moment online te ' + verb + '. Vraag advies aan, dan maken wij het pakket voor u compleet.', 'niet online te ' + verb + (list ? ' (' + list + ')' : ''));
     // Kan het in de andere stand wel, zeg dat dan.
     var other = p.mode === 'koop' ? 'huur' : 'koop';
     buildPlan(current, other).then(function (o) {
@@ -444,19 +429,25 @@
   function answer(step) {
     return checked(step.getAttribute('data-name')).map(function (i) { return i.nextElementSibling.textContent.trim(); }).join('; ') || 'Geen';
   }
-  /* Alle zichtbare vragen met het gekozen antwoord, en de samenstelling. extra = regels voor deze bestemming.
-     Zonder e-mailadres en telefoonnummer: die hebben de lead en de order in een eigen veld. */
-  function report(extra, omit) {
+  // Alle zichtbare vragen met het gekozen antwoord. Zonder e-mailadres en telefoonnummer: die hebben de lead en
+  // de order in een eigen veld.
+  function answers(omit) {
     var out = ['Offertewizard ' + SOLUTION[current.gate], '', 'Antwoorden:'];
     visibleSteps().forEach(function (s) {
       if (!omit || omit.indexOf(s.getAttribute('data-name')) === -1) out.push('- ' + question(s) + ' ' + answer(s));
     });
-    out.push('', 'Samenstelling:');
-    if (itemsEl.hidden) out.push('- geen producten gekozen');
-    else itemsEl.querySelectorAll('li').forEach(function (li) { out.push('- ' + (li.querySelector('.q').textContent + ' ').replace(/^\+ /, '') + li.querySelector('b').textContent); });
-    if (current.capped) out.push('Bij "6+" is met 6 gerekend.');
-    return out.concat(extra.length ? [''] : [], extra).join('\n');
+    return out.join('\n');
   }
+  // Pakket en producten: alleen voor de lead en de order, nooit op het scherm (Thijs, 2026-12-23).
+  function composition() {
+    var c = current, pkg = c.fk && PACKAGES[c.fk], rows = [];
+    if (pkg) rows.push('1 × ' + SOLUTION[c.gate] + ' ' + pkg.name);
+    if (c.floors) rows.push(woningValue(c.floors));
+    c.parts.forEach(function (p) { rows.push(p.qty + ' × ' + (COMPONENTS[p.id] ? COMPONENTS[p.id].name : p.id)); });
+    if (!rows.length) rows.push('geen producten gekozen');
+    return 'Samenstelling:\n- ' + rows.join('\n- ') + (c.capped ? '\nBij "6+" is met 6 gerekend.' : '');
+  }
+  function report(extra, omit) { return [answers(omit), composition()].concat(extra.length ? extra.join('\n') : []).join('\n\n'); }
   function modeLine() { return 'Huren of kopen: ' + (mode() === 'koop' ? 'kopen' : 'huren') + '.'; }
   function subject() { return current.gate.replace('-', '_'); }   // onderwerpcodes van het contactformulier
 
@@ -499,7 +490,7 @@
   }
   sendBtn.addEventListener('click', sendLead);
   consent.addEventListener('change', function () { askErr.hidden = true; });
-  $('zvwAskEdit').addEventListener('click', function () { mailFromResult = true; showMail(true); });
+  $('zvwAskEdit').addEventListener('click', showMail);
   buyBtn.addEventListener('click', function () { buying = !buying; paintResult(); });
 
   /* ---- Naar contact ---- */
@@ -512,12 +503,13 @@
     cartBtn.hidden = true;
   }
   /* Er gaat hier niets weg: het contactformulier staat straks klaar met e-mail, telefoon en antwoorden, en de klant
-     leest, bewerkt en verstuurt dat zelf (één lead). Daarom zonder de interne notities. */
+     leest, bewerkt en verstuurt dat zelf (één lead). details = samenstelling en reden: die toont het formulier
+     niet, het zet ze bij het versturen onder het bericht. Zonder de interne notities. */
   $('zvwContact').addEventListener('click', function (e) {
     var url = root.getAttribute('data-contact-url');
     var extra = (buyEl.hidden ? [] : [modeLine()]).concat('Reden voor contact: ' + leadReason + '.');
     try {
-      window.sessionStorage.setItem('zvOfferteLead', JSON.stringify({ summary: report(extra), subject: subject(), email: email, phone: phone }));
+      window.sessionStorage.setItem('zvOfferteLead', JSON.stringify({ summary: answers(), details: composition() + '\n\n' + extra.join('\n'), subject: subject(), email: email, phone: phone }));
       url += '?bron=offertewizard';
     } catch (x) { /* zonder sessionStorage: het gewone, lege formulier */ }
     e.preventDefault();
@@ -686,5 +678,5 @@
   // Terug vanaf /cart via de browsercache: de knop stond nog op "Even geduld…".
   window.addEventListener('pageshow', function (e) { if (e.persisted) busy(false); });
 
-  showMail(false);
+  show(gateStep, false);
 })();

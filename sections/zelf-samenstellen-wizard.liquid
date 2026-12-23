@@ -3,7 +3,8 @@
   startvraag: "Mijn Thuis" (route A, Levi's "Beslisboom offertebuilder", 10 dec 2026) en "Langer Thuis"
   (route B, Levi's "Beslisboom Langer Thuis - Nami", 22 dec 2026). Vervangt de beslisboom van 2026-12-11,
   die alleen een lead per e-mail verstuurde.
-  Eerst e-mailadres en telefoonnummer (stap 0, verplicht, blijft in de browser). Pas op de uitkomst gaat er
+  Na de laatste vraag volgen e-mailadres en telefoonnummer (verplicht, blijven in de browser), dan de uitkomst.
+  De bezoeker ziet daar niet welk pakket en welke producten eruit komen (Thijs, 2026-12-23). Pas daar gaat er
   iets weg: "Wij nemen contact met u op" verstuurt gegevens + antwoorden als lead naar Odoo, "Ook meteen kopen" gaat via de
   Cart API naar /cart met de antwoorden als cart-attribuut.
   Volledige uitleg, aannames en open punten: docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md.
@@ -27,7 +28,6 @@
 
 <div class="zv-wiz" data-zv-wizard
   data-base-fk="{{ section.settings.mt_base_package | default: 'guard' | escape }}"
-  data-base-contents="{{ section.settings.mt_base_contents | escape }}"
   data-outdoor-camera="{{ section.settings.buitencamera_default | default: 'buitencamera_wifi' | escape }}"
   data-cart-url="{{ routes.cart_url }}"
   data-contact-url="{% render 'zv-route', key: 'contact' %}">
@@ -44,32 +44,7 @@
       <div class="zvw-progress" aria-hidden="true"><span class="zvw-bar" id="zvwBar"></span></div>
       <p class="zvw-count" id="zvwCount" aria-live="polite" hidden></p>
 
-      {%- comment -%}
-        Stap 0. Bewust buiten het <form>: Shopify geeft bij een form-submit alle veldwaarden door aan de
-        web pixels, en elke "Volgende" is een submit. De gegevens gaan pas weg bij het versturen van de lead.
-        data-clarity-mask: Microsoft Clarity (sessie-opnames, draait op deze site) mag dit niet opnemen.
-      {%- endcomment -%}
-      <div class="zvw-qform" id="zvwMailStep" role="group" aria-labelledby="zvwMailH" data-clarity-mask="true">
-        <div>
-          <h2 id="zvwMailH" tabindex="-1">Voor uw antwoorden</h2>
-          <p class="zvw-res-lead" id="zvwMailP">Vul uw e-mailadres en telefoonnummer in. Onze klantenservice neemt contact met u op.</p>
-        </div>
-        <div class="zvw-fields">
-          <div class="zvw-field">
-            <label for="zvwMail">E-mailadres</label>
-            <input id="zvwMail" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="uw@email.nl" required aria-describedby="zvwMailErr">
-            <div class="zvw-err" id="zvwMailErr" role="alert" hidden>Vul een geldig e-mailadres in.</div>
-          </div>
-          <div class="zvw-field">
-            <label for="zvwTel">Telefoonnummer</label>
-            <input id="zvwTel" type="tel" inputmode="tel" autocomplete="tel" placeholder="{% render 'zv-form-copy', key: 'phone_placeholder' %}" required aria-describedby="zvwTelErr">
-            <div class="zvw-err" id="zvwTelErr" role="alert" hidden>Vul een geldig telefoonnummer in.</div>
-          </div>
-        </div>
-        <div class="zvw-nav"><button type="button" class="zvw-next" id="zvwMailNext">Verder</button></div>
-      </div>
-
-      <form id="zvwForm" class="zvw-qform" autocomplete="off" novalidate hidden>
+      <form id="zvwForm" class="zvw-qform" autocomplete="off" novalidate>
 
       <fieldset class="zvw-step" data-name="gate">
         <legend tabindex="-1">Waar zoekt u een oplossing voor?</legend>
@@ -245,18 +220,46 @@
       </div>
       </form>
 
+      {%- comment -%}
+        Gegevensstap: na de laatste vraag, vóór de uitkomst. Bewust buiten het <form>: Shopify geeft bij een
+        form-submit alle veldwaarden door aan de web pixels, en elke "Volgende" is een submit. De gegevens gaan
+        pas weg bij het versturen van de lead.
+        data-clarity-mask: Microsoft Clarity (sessie-opnames, draait op deze site) mag dit niet opnemen.
+      {%- endcomment -%}
+      <div class="zvw-qform" id="zvwMailStep" role="group" aria-labelledby="zvwMailH" data-clarity-mask="true" hidden>
+        <div>
+          <h2 id="zvwMailH" tabindex="-1">Voor uw antwoorden</h2>
+          <p class="zvw-res-lead" id="zvwMailP">Vul uw e-mailadres en telefoonnummer in. Onze klantenservice neemt contact met u op.</p>
+        </div>
+        <div class="zvw-fields">
+          <div class="zvw-field">
+            <label for="zvwMail">E-mailadres</label>
+            <input id="zvwMail" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="uw@email.nl" required aria-describedby="zvwMailErr">
+            <div class="zvw-err" id="zvwMailErr" role="alert" hidden>Vul een geldig e-mailadres in.</div>
+          </div>
+          <div class="zvw-field">
+            <label for="zvwTel">Telefoonnummer</label>
+            <input id="zvwTel" type="tel" inputmode="tel" autocomplete="tel" placeholder="{% render 'zv-form-copy', key: 'phone_placeholder' %}" required aria-describedby="zvwTelErr">
+            <div class="zvw-err" id="zvwTelErr" role="alert" hidden>Vul een geldig telefoonnummer in.</div>
+          </div>
+        </div>
+        <div class="zvw-nav">
+          <button type="button" class="zvw-back" id="zvwMailBack">Vorige</button>
+          <button type="button" class="zvw-next" id="zvwMailNext">Verder</button>
+        </div>
+      </div>
+
       <section class="zvw-result" id="zvwResult" aria-labelledby="zvwResH" hidden>
         <div>
-          <h2 id="zvwResH" tabindex="-1">Uw samenstelling</h2>
+          <h2 id="zvwResH" tabindex="-1">Uw antwoorden zijn compleet</h2>
           <p class="zvw-res-lead" id="zvwResLead"></p>
         </div>
 
-        <ul class="zvw-items" id="zvwItems"></ul>
         <ul class="zvw-notes" id="zvwNotes" hidden></ul>
 
         {%- comment -%}
           Zet het ingevulde e-mailadres of telefoonnummer hier nooit als tekst neer: de Meta-pixel stuurt bij een klik de
-          omliggende paginatekst mee (gemeten 2026-12-23). In het invoerveld van stap 0 gebeurt dat niet.
+          omliggende paginatekst mee (gemeten 2026-12-23). In het invoerveld van de gegevensstap gebeurt dat niet.
         {%- endcomment -%}
         <div class="zvw-ask" id="zvwAsk">
           <div class="zvw-ask__form" id="zvwAskForm">
@@ -357,12 +360,6 @@
 .zv-wiz .zvw-mode span { display:block; padding:8px 22px; border-radius:999px; font-size:14px; font-weight:800; line-height:1.2; color:var(--muted); }
 .zv-wiz .zvw-mode input:checked + span { background:var(--indigo); color:#fff; }
 .zv-wiz .zvw-mode input:focus-visible + span { outline:2px solid var(--indigo); outline-offset:2px; }
-.zv-wiz .zvw-items { list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:14px; background:#fff; overflow:hidden; }
-.zv-wiz .zvw-items li { display:grid; grid-template-columns:44px minmax(0,1fr); gap:10px; align-items:baseline; padding:13px 16px; }
-.zv-wiz .zvw-items li + li { border-top:1px solid var(--line); }
-.zv-wiz .zvw-items .q { font-size:14px; font-weight:800; color:var(--muted); white-space:nowrap; }
-.zv-wiz .zvw-items b { display:block; font-size:15.5px; font-weight:800; color:var(--indigo); line-height:1.3; }
-.zv-wiz .zvw-items small { display:block; font-size:13px; font-weight:600; color:var(--muted); line-height:1.4; margin-top:2px; }
 .zv-wiz .zvw-price b { display:block; font-size:19px; font-weight:900; color:var(--indigo); letter-spacing:-.01em; line-height:1.3; }
 .zv-wiz .zvw-price small { display:block; font-size:13px; font-weight:600; color:var(--muted); margin-top:4px; }
 .zv-wiz .zvw-lead { padding:18px; background:var(--indigo-soft); border-radius:14px; }
@@ -411,12 +408,6 @@
       ],
       "default": "guard",
       "info": "AANNAME, te bevestigen door Levi/Robi. De extra sensoren worden geteld bovenop de inhoud van Protect (2 deur/raamsensoren, 1 rookmelder); kiest u een ander pakket, laat de telling dan nakijken."
-    },
-    {
-      "type": "textarea",
-      "id": "mt_base_contents",
-      "label": "Inhoud basispakket",
-      "default": "Centrale, codebedienpaneel, rookmelder, fotobewegingsmelder en 2 deur/raamsensoren"
     },
     {
       "type": "select",

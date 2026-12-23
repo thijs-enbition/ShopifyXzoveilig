@@ -8,19 +8,35 @@ Pagina `/pages/zelf-samenstellen`. Bestanden: `sections/zelf-samenstellen-wizard
 Vervangt de wizard van 2026-12-11, die alleen een lead per e-mail verstuurde. Die versie stond uitsluitend
 op preview-theme 190897357181 en is eerst ongewijzigd vastgelegd (commit 77e7bf2).
 
-Live sinds 2026-12-23: de eerste versie (2b1e33d) en daarna de e-mailstap met twee opties op het uitkomstscherm
-(PR #195, 46f43e7). Telefoonveld, alleen Odoo en L3 uit het cart-attribuut:
-`feature/offertewizard-fixes-2026-12-23`.
+Live sinds 2026-12-23: de eerste versie (2b1e33d), de e-mailstap met twee opties op het uitkomstscherm (PR #195)
+telefoonveld, alleen Odoo en L3 uit het cart-attribuut (PR #196, e516914), en gegevens pas na de vragen met de
+samenstelling van het scherm (59e4254).
+
+## Schermen
+
+1. **Startvraag** (Mijn Thuis / Langer Thuis), meteen bij binnenkomst.
+2. **Vragen**, "Vraag x van N", Vorige / Volgende.
+3. **Gegevens** ("Voor uw antwoorden"): e-mail en telefoon, verplicht, Vorige / Verder. Vooringevuld als ze al in
+   `sessionStorage` staan. Eén keer per paginabezoek: na "Antwoorden wijzigen" gaat de laatste vraag direct naar de
+   uitkomst. "Gegevens controleren" op de uitkomst opent dit scherm opnieuw.
+4. **Uitkomst**: "Wij nemen contact met u op" / "Ook meteen kopen", of het contactblok.
+
+**De bezoeker ziet de samenstelling niet** (Thijs, 2026-12-23). Daarom weg van het scherm: de productenlijst, en ook
+de andere plekken waar hij alsnog te lezen was: de zin met de pakketnaam, de productnamen in de melding "niet online te
+kopen" en het vooringevulde bericht op het contactformulier. `composition()` zet ze alleen in de
+lead, het cart-attribuut en (via `details` in `zvOfferteLead`) onder het bericht van het contactformulier, bij het
+versturen. De prijs bij "Ook meteen kopen" blijft staan; wat erin zit, ziet de klant pas op /cart. De instelling
+"Inhoud basispakket" (`mt_base_contents`) had alleen die lijst en is weg.
 
 ## Wat wordt wanneer verstuurd
 
 | Moment | Wat | Waarheen |
 |---|---|---|
-| Stap 0 (e-mailadres en telefoonnummer, verplicht) en alle vragen | niets | `sessionStorage` (`zvOfferteEmail`, `zvOfferteTelefoon`) |
+| Alle vragen en het gegevensscherm (e-mailadres en telefoonnummer) | niets | `sessionStorage` (`zvOfferteEmail`, `zvOfferteTelefoon`) |
 | Afhaken vóór of op de uitkomst | niets | |
 | "Wij nemen contact met u op" (primair) | e-mail, telefoon, alle vragen en antwoorden, samenstelling en interne notities, één lead | Odoo-webhook (`ZV_LEAD_ENDPOINT` via `ZVLeadWebhook`) |
 | "Ook meteen kopen" → "Naar de winkelwagen" | alle vragen en antwoorden **behalve L3**, samenstelling, huren/kopen; geen e-mail of telefoon | cart-attribuut `__offerte_antwoorden`, komt mee op de order |
-| Contactpad (groot project, sensor zonder alarm, niet bestelbaar) | niets bij het doorklikken; het contactformulier staat klaar met e-mail, telefoon, onderwerp en alle antwoorden | gaat weg als de klant dat formulier verstuurt, één lead |
+| Contactpad (groot project, sensor zonder alarm, niet bestelbaar) | niets bij het doorklikken; het contactformulier staat klaar met e-mail, telefoon, onderwerp en alle antwoorden | gaat weg, met de samenstelling en de reden eronder, als de klant dat formulier verstuurt, één lead |
 
 - **Alleen Odoo.** De extra verzending naar Supabase `capture-lead` is weg uit de wizard, met de plaatshouders voor
   naam en telefoon. Het contactformulier zelf gebruikt `capture-lead` nog wel.
@@ -32,7 +48,7 @@ Live sinds 2026-12-23: de eerste versie (2b1e33d) en daarna de e-mailstap met tw
 - **Telefoon, lichte controle** (`phoneOk`): cijfers, spaties, een + vooraan en `- ( ) . /`, met 9 t/m 15 cijfers.
   Geen controle op land of bestaan. Het nummer gaat weg zoals het is ingetypt.
 - **Toestemming:** het vaste vinkje (`zv-form-copy`, zie `docs/consent-checkboxes-2026-09-16.md`) staat bij de
-  primaire knop, niet in stap 0. Er wordt nooit `consent: true` verstuurd zonder vinkje.
+  primaire knop, niet op het gegevensscherm. Er wordt nooit `consent: true` verstuurd zonder vinkje.
 - De klant ziet alleen een foutmelding als er zeker niets weg kan (offline, geen webhook ingesteld). Een
   geweigerde verzending is niet te zien, zoals bij elk ander leadformulier. `log-webhook-failure` kent de bron
   `offertewizard` niet en slaat die fout dus ook niet op (zelfde gat als `contact_page` en de checklist).
@@ -46,7 +62,7 @@ Op de site draaien web pixels van Meta, Microsoft Clarity (sessie-opnames) en Go
 - **Zet e-mailadres of telefoonnummer nooit als tekst op de pagina.** Meta's pixel stuurt bij een klik de omliggende paginatekst
   mee. Een tussenversie op het testthema toonde het adres op de uitkomst en het stond in het verzoek naar Facebook
   (onderschept, nooit live geweest). In het invoerveld van
-  stap 0 gebeurt dat niet. Stap 0 staat ook buiten het `<form>`, want bij een form-submit krijgen pixels alle
+  het gegevensscherm gebeurt dat niet. Dat scherm staat ook buiten het `<form>`, want bij een form-submit krijgen pixels alle
   veldwaarden.
 - **`__` maakt een cart-attribuut niet onzichtbaar voor pixels.** `__offerte_antwoorden` staat niet in `/cart.js` en
   is niet leesbaar in Liquid, maar Shopify zet het op elke pagina in de startgegevens voor de pixels (`init.data.cart`).
@@ -54,7 +70,7 @@ Op de site draaien web pixels van Meta, Microsoft Clarity (sessie-opnames) en Go
 - **L3 staat daarom niet in het attribuut** ("onrustige nachten", "eten, drinken of naar het toilet":
   gezondheidsgegevens; besluit Thijs, 2026-12-23): `CART_OMIT = ['l3']` in `assets/zv-offerte-wizard.js`. De lead en
   het contactformulier houden de vraag wel. Het gekozen pakket (Zeker of Inzicht) staat gewoon op de order.
-- Clarity neemt de vraagteksten op zoals op elke pagina; `data-clarity-mask` staat op stap 0.
+- Clarity neemt de vraagteksten op zoals op elke pagina; `data-clarity-mask` staat op het gegevensscherm.
 - Het attribuut blijft aan de winkelwagen hangen, ook als de klant de wizardproducten verwijdert en iets anders
   bestelt. Een nieuwe wizardronde overschrijft het.
 
@@ -97,14 +113,15 @@ bespreken". Geen slotvraag: de losse producten zijn Climax/Alarm.com en horen ni
 **Naar contact in plaats van de winkelwagen**
 1. Groot project: meer dan 4 videoproducten, of meer dan 10 magneetcontacten inclusief de 2 uit het pakket.
 2. Een product is niet online te bestellen (bestaat niet, andere SKU, niet gepubliceerd of niet leverbaar). De
-   melding noemt het product, en of de andere stand (huren/kopen) wel kan.
+   melding zegt of de andere stand (huren/kopen) wel kan; welk product het is, staat alleen in de lead.
 3. Een sensor zonder alarmsysteem (route camera met bijv. magneetcontact): werkt niet zonder centrale.
 
 Bij 1 en 3 is dit het hele uitkomstscherm. Bij 2 verschijnt het in het koopgedeelte, en blijft "Wij nemen contact
 met u op" gewoon beschikbaar.
 
-Het contactformulier krijgt het e-mailadres, het telefoonnummer, alle vragen en antwoorden en de reden in het berichtveld, en
-`Bron: Offertewizard`. Nooit de interne notities: de klant leest en bewerkt dit.
+Het contactformulier krijgt het e-mailadres, het telefoonnummer, alle vragen en antwoorden in het berichtveld, en
+`Bron: Offertewizard`. Samenstelling en reden ziet de klant niet; ze komen bij het versturen onder het bericht. Nooit
+de interne notities.
 
 ## Winkelwagen
 
@@ -148,3 +165,5 @@ geen verbinding met opnieuw proberen, adres wijzigen, lege samenstelling, de dri
 het attribuut teruggelezen via de Storefront API, en de verzoeken naar Meta en Clarity onderschept en doorzocht.
 Telefoonveld, alleen Odoo en L3 (zelfde dag): alles hierboven opnieuw op die code, plus geldige en ongeldige
 nummers, geen enkel Supabase-verzoek vanuit de wizard, en telefoon mee naar het contactformulier.
+Nieuwe volgorde en verborgen samenstelling (zelfde dag): alles opnieuw, plus de overgangen tussen de schermen en
+een controle dat geen pakket- of productnaam op het scherm komt.
