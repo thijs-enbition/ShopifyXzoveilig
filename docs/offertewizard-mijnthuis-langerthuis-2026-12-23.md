@@ -8,7 +8,53 @@ Pagina `/pages/zelf-samenstellen`. Bestanden: `sections/zelf-samenstellen-wizard
 Vervangt de wizard van 2026-12-11, die alleen een lead per e-mail verstuurde. Die versie stond uitsluitend
 op preview-theme 190897357181 en is eerst ongewijzigd vastgelegd (commit 77e7bf2).
 
-## Nog te bevestigen vóór live
+De eerste versie staat live sinds 2026-12-23 (2b1e33d). De e-mailstap en het uitkomstscherm met twee opties
+staan op `feature/offertewizard-email-stap-2026-12-23`.
+
+## Wat wordt wanneer verstuurd
+
+| Moment | Wat | Waarheen |
+|---|---|---|
+| Stap 0 (e-mailadres, verplicht) en alle vragen | niets | `sessionStorage` (`zvOfferteEmail`) |
+| Afhaken vóór of op de uitkomst | niets | |
+| "Wij nemen contact met u op" (primair) | e-mail + alle vragen en antwoorden + samenstelling + interne notities, één lead | Odoo-webhook **en** `capture-lead` |
+| "Ook meteen kopen" → "Naar de winkelwagen" | alle vragen en antwoorden + samenstelling + huren/kopen, geen e-mailadres | cart-attribuut `__offerte_antwoorden`, komt mee op de order |
+| Contactpad (groot project, sensor zonder alarm, niet bestelbaar) | niets bij het doorklikken; het contactformulier staat klaar met e-mail, onderwerp en alle antwoorden | gaat weg als de klant dat formulier verstuurt, één lead |
+
+- **`capture-lead` stuurt niets naar Odoo.** Dat doet een aparte webhook (`ZV_LEAD_ENDPOINT` via
+  `ZVLeadWebhook`), net als bij het contactformulier. `lead_type` is daarom het bestaande `contact_page`, met
+  `cta_location: offertewizard`; een nieuw type kent Odoo niet.
+- **`capture-lead` weigert een lead zonder naam en telefoon** (400 `missing_required_fields`), en de wizard vraagt
+  die niet. Meegestuurd wordt `Naam niet gevraagd (offertewizard)` en `Niet gevraagd`. Netter is de functie die
+  velden optioneel te laten maken voor deze bron; dat vraagt een Supabase-deploy. Odoo krijgt dezelfde naam en
+  geen telefoonveld.
+- **Toestemming:** het vaste vinkje (`zv-form-copy`, zie `docs/consent-checkboxes-2026-09-16.md`) staat bij de
+  primaire knop, niet in stap 0. Er wordt nooit `consent: true` verstuurd zonder vinkje.
+- Lukt `capture-lead` niet, dan ziet de klant een foutmelding en kan het opnieuw. Odoo krijgt de lead dan alleen
+  nogmaals als er helemaal geen verbinding was. Dezelfde antwoorden kunnen na succes niet nog eens verstuurd
+  worden; gewijzigde wel.
+- Wie alleen koopt, stuurt geen lead. De antwoorden staan dan op de order.
+
+### Privacy: wat de pixels zien (gemeten 2026-12-23)
+
+Op de site draaien web pixels van Meta, Microsoft Clarity (sessie-opnames) en Google.
+
+- **Zet het e-mailadres nooit als tekst op de pagina.** Meta's pixel stuurt bij een klik de omliggende paginatekst
+  mee. Een tussenversie op het testthema toonde het adres op de uitkomst en het stond in het verzoek naar Facebook
+  (onderschept, nooit live geweest). In het invoerveld van
+  stap 0 gebeurt dat niet. Stap 0 staat ook buiten het `<form>`, want bij een form-submit krijgen pixels alle
+  veldwaarden.
+- **`__` maakt een cart-attribuut niet onzichtbaar voor pixels.** `__offerte_antwoorden` staat niet in `/cart.js` en
+  is niet leesbaar in Liquid, maar Shopify zet het op elke pagina in de startgegevens voor de pixels (`init.data.cart`).
+  In de meting stuurden Meta en Clarity het niet door. Google en de checkout zijn niet gemeten.
+- **Te beslissen vóór live (Thijs):** het attribuut bevat ook L3 ("onrustige nachten", "eten, drinken of naar het
+  toilet"), gezondheidsgegevens dus. `CART_OMIT = ['l3']` in `assets/zv-offerte-wizard.js` laat die vraag weg uit het
+  cart-attribuut; de lead en het contactformulier houden hem.
+- Clarity neemt de vraagteksten op zoals op elke pagina; `data-clarity-mask` staat op stap 0.
+- Het attribuut blijft aan de winkelwagen hangen, ook als de klant de wizardproducten verwijdert en iets anders
+  bestelt. Een nieuwe wizardronde overschrijft het.
+
+## Nog te bevestigen
 
 | # | Aanname | Waar aan te passen | Wie |
 |---|---|---|---|
@@ -16,7 +62,9 @@ op preview-theme 190897357181 en is eerst ongewijzigd vastgelegd (commit 77e7bf2
 | 2 | "Hoeveel buitencamera's" = buitencamera wifi (HV04A / ADC-730) | sectie-instelling `buitencamera_default` | Levi/Robi |
 | 3 | Centrale en codebedienpaneel: geen losse regel, zitten in het pakket | n.v.t. | Levi/Robi |
 | 4 | Interne notities in cart-attribuut `_offerte_intern` | `INTERNAL_ATTR` | Robi |
-| 5 | Of TM Odoo Integration order-attributes naar de sale-ordernotitie kopieert: **niet geverifieerd**, niets in deze repo wijst erop | Odoo | Robi |
+| 5 | Of TM Odoo Integration de order-attributes `__offerte_antwoorden` en `_offerte_intern` naar de sale-order kopieert: **niet geverifieerd**, niets in deze repo wijst erop. Dat `__`-attributen op de order komen staat in Shopify's documentatie, maar is niet met een echte order getest | Odoo, één testorder | Robi |
+| 6 | Of Odoo een wizard-lead zonder telefoon goed aanmaakt (no-cors: de site ziet een fout niet) | Odoo, één testlead | Robi |
+| 7 | L3 (gezondheid) wel of niet in het cart-attribuut | `CART_OMIT` | Thijs |
 
 ## Regels
 
@@ -49,8 +97,11 @@ bespreken". Geen slotvraag: de losse producten zijn Climax/Alarm.com en horen ni
    melding noemt het product, en of de andere stand (huren/kopen) wel kan.
 3. Een sensor zonder alarmsysteem (route camera met bijv. magneetcontact): werkt niet zonder centrale.
 
-Het contactformulier krijgt een leesbare samenvatting in het berichtveld en `Bron: Offertewizard`. Nooit de
-interne notities en nooit het antwoord op L3 (gezondheid).
+Bij 1 en 3 is dit het hele uitkomstscherm. Bij 2 verschijnt het in het koopgedeelte, en blijft "Wij nemen contact
+met u op" gewoon beschikbaar.
+
+Het contactformulier krijgt het e-mailadres, alle vragen en antwoorden en de reden in het berichtveld, en
+`Bron: Offertewizard`. Nooit de interne notities: de klant leest en bewerkt dit.
 
 ## Winkelwagen
 
@@ -69,8 +120,7 @@ interne notities en nooit het antwoord op L3 (gezondheid).
   Kopen met alarm in een woning met 2 of 3 lagen heeft altijd een PIR nodig en gaat dus nu altijd naar contact.
 - **Losse huurproducten buiten H750 zitten niet in "Eerste 3 maanden"**: 3 maanden vooruit tegen vol tarief.
 - **Interne notitie is niet volledig verborgen.** Niet op de pagina, wel in `/cart.js` en in de paginabron
-  (Shopify's pixelscript zet alle cart-attributen daarin). Een dubbele underscore (`__offerte_intern`) verbergt dat
-  volgens Shopify wel; of het dan op de order komt is niet getest.
+  (Shopify's pixelscript zet alle cart-attributen daarin, ook die met `__`). Houd de tekst neutraal.
 - **Gong/chime.** "Bestaande gong kan meestal hergebruikt worden" stond nergens op de site. Volgens
   `sections/camera-hardware.liquid` werkt de accudeurbel (780) niet op een bestaande bedrade gong en worden
   deurbellen altijd met chime geleverd. De tekst staat daarom alleen bij de bedrade deurbel; er komt nooit een
@@ -88,3 +138,8 @@ interne notities en nooit het antwoord op L3 (gezondheid).
 19 scenario's in echte Chrome: beide routes, huur en koop, /cart en Overzicht, de drie contactpaden, dubbele
 rondes, samenloop met Oplossingen, 503 op `/cart/update.js`, 429 op een product, terugnavigatie. Leads zijn
 onderschept; er is niets naar Odoo of Supabase verstuurd en geen checkout afgerond.
+
+E-mailstap en uitkomstscherm (zelfde dag): dezelfde scenario's opnieuw, plus stap 0 (leeg/ongeldig, Enter, terug,
+herladen), afhaken (0 leads, het adres in geen enkel verzoek), lead op beide routes, dubbelklik, fout 500 en
+geen verbinding met opnieuw proberen, adres wijzigen, lege samenstelling, de drie contactpaden met één lead,
+het attribuut teruggelezen via de Storefront API, en de verzoeken naar Meta en Clarity onderschept en doorzocht.
