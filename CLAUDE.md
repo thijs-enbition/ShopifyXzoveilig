@@ -275,9 +275,15 @@ Since 2026-12-23 one wizard with a gate question: Mijn Thuis (alarm/camera decis
 `layout/checklist.liquid`. Full rules, assumptions and open points:
 `docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md`.
 
-- The result goes straight into the cart (then `/cart` → Overzicht, never past it). Only a big project
+- **Step 0 asks for the e-mail address and nothing is sent until the result screen.** There, "Wij nemen contact
+  met u op" sends one lead (Odoo webhook + `capture-lead`, consent checkbox required) with every question and
+  answer; "Ook meteen kopen" opens the Huren/Kopen + cart flow, which sends no lead. `capture-lead` rejects a lead
+  without name and phone, so the wizard sends honest placeholders ("Naam niet gevraagd (offertewizard)").
+- **Never render the customer's e-mail address as page text**: the Meta pixel posts surrounding page text on a
+  click (measured 2026-12-23 on a test theme, requests intercepted; never live). Inside an `<input>` it doesn't.
+- The cart flow goes to `/cart` → Overzicht, never past it. Only a big project
   (> 4 video products or > 10 magneetcontacten), a product that isn't sellable online, or sensors without
-  an alarm go to `/pages/contact?bron=offertewizard`, prefilled from sessionStorage.
+  an alarm go to `/pages/contact?bron=offertewizard`, prefilled from sessionStorage (e-mail + all answers).
 - **Products live in `wizardComponents` in pricing.config.json** (handle + SKU, no price); the wizard
   resolves each through `/products/<handle>.js`, never `all_products`, and names no handle or SKU itself
   (`check_pricing.py` §18). Rented components sync at units x `pkg_qty`, group under Huren and count in
@@ -287,9 +293,11 @@ Since 2026-12-23 one wizard with a gate question: Mijn Thuis (alarm/camera decis
 - The wizard writes absolute quantities and applies the cart guard's own rules (CL003, Woning, riders), so
   a second run replaces the first. Package lines carry `Bron: Offertewizard`, loose components
   `_bron: offertewizard` (Oplossingen's `addonTargets()` keeps a camera-only 750 line because of it).
-- Internal notes go in the cart attribute `_offerte_intern`. No theme file renders it, but it IS in `/cart.js` and in
-  the page source (Shopify's pixel bootstrap): keep it neutral, never health answers.
-- The page is published: merging this to `main` puts the wizard live.
+- Cart attributes: `_offerte_intern` (short internal notes; readable in `/cart.js`, keep it neutral) and
+  `__offerte_antwoorden` (all answers). **`__` hides an attribute from `/cart.js` and Liquid, not from web pixels**:
+  Shopify puts every cart attribute in the pixel bootstrap on every page. Whether L3 (health) belongs in it is
+  Thijs's call: `CART_OMIT` in the JS. Neither attribute's arrival in Odoo is verified.
+- The page is live (since 2026-12-23); merging to `main` deploys changes to it immediately.
 
 ## Pricing pipeline
 

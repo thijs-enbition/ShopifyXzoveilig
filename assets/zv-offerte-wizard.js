@@ -1,8 +1,11 @@
 /* Zo Veilig offertewizard (/pages/zelf-samenstellen, 2026-12-23): Mijn Thuis (route A) en Langer Thuis
-   (route B) achter één startvraag. Vragen en rekenregels: Levi's twee beslisbomen. De uitkomst gaat via
-   de Cart API naar /cart; alleen een groot project of een product dat niet online te bestellen is, gaat
-   naar /pages/contact. Uitleg, aannames en open punten:
-   docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md.
+   (route B) achter één startvraag. Vragen en rekenregels: Levi's twee beslisbomen.
+
+   Stap 0 vraagt het e-mailadres; dat en de antwoorden blijven in de browser tot de uitkomst. Pas daar gaat
+   er iets weg: "Wij nemen contact met u op" = één lead met e-mail en antwoorden (sendLead), "Ook meteen
+   kopen" = Cart API en /cart, met de antwoorden als cart-attribuut. Groot project, sensoren zonder alarm of
+   een product dat niet online te bestellen is: /pages/contact, vooringevuld.
+   Uitleg, aannames en open punten: docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md.
 
    Producten (handle + SKU), pakketten, prepaid-aantal en regels die meeliften komen uit #zv-pricing-config
    (pricing.config.json). Prijzen, variant-id's en beschikbaarheid worden live gelezen uit
@@ -19,14 +22,23 @@
   // Zit in het basispakket (Mijn Thuis Protect), dus telt niet als losse regel.
   // TODO(Levi/Robi): hoort bij de aanname "basispakket = Protect" (sectie-instelling mt_base_package).
   var BASE_CONTACTS = 2;
-  // Interne notities voor het nabelgesprek: een cart-attribuut dat het thema nergens toont. Eén underscore
-  // verbergt het niet technisch: het staat in /cart.js en in de paginabron (Shopify's eigen pixelscript),
-  // dus houd de teksten neutraal en zet er nooit een antwoord op L3 (gezondheid) in. Twee underscores
-  // ("__...") verbergt het daar wel, maar of het dan op de order komt is niet getest.
-  // TODO(Robi): controleren of de Odoo-ordersync order-attributes overneemt in de sale-ordernotitie.
+  // Twee cart-attributen, die Shopify op de order zet. Geen van beide wordt door het thema getoond.
+  // TODO(Robi): controleren of de Odoo-ordersync deze order-attributes overneemt in de sale-ordernotitie.
+  //  - _offerte_intern: korte notities voor het nabelgesprek. Leesbaar in /cart.js, dus neutraal houden.
+  //  - __offerte_antwoorden: alle vragen en antwoorden. "__" houdt het uit /cart.js en Liquid, maar NIET uit
+  //    de gegevens die Shopify op elke pagina aan de web pixels (Meta, Google) aanbiedt (gemeten 2026-12-23).
   var INTERNAL_ATTR = '_offerte_intern';
+  var ANSWERS_ATTR = '__offerte_antwoorden';
+  // Vragen die niet in het cart-attribuut mogen (data-name). L3 gaat over gezondheid: ['l3'] laat die weg.
+  // TODO(Thijs): beslissen vóór livegang. De lead en het contactformulier bevatten altijd alle antwoorden.
+  var CART_OMIT = [];
   var INTERNAL_CLIMAX = 'climax voorleggen';        // L1 = voor mijzelf
   var INTERNAL_SUITABLE = 'geschiktheid bespreken'; // L2 = woont niet alleen
+
+  // capture-lead weigert een lead zonder naam en telefoon (400); de wizard vraagt die niet. Eerlijke
+  // invulling dus, geen verzonnen gegevens. Odoo krijgt geen telefoonveld.
+  var NO_NAME = 'Naam niet gevraagd (offertewizard)', NO_PHONE = 'Niet gevraagd';
+  var EMAIL_KEY = 'zvOfferteEmail', EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
   var BRON = 'Offertewizard';             // regel-eigenschap op het pakket, zoals elke andere add-flow
   var MARK = '_bron', MARK_VALUE = 'offertewizard'; // op losse producten (die hebben geen pakketgegevens)
@@ -51,6 +63,9 @@
   var nav = $('zvwNav'), back = $('zvwBack'), next = $('zvwNext'), stepNotes = $('zvwStepNotes');
   var result = $('zvwResult'), modeEl = $('zvwMode'), itemsEl = $('zvwItems'), priceEl = $('zvwPrice');
   var notesEl = $('zvwNotes'), leadEl = $('zvwLead'), cartErr = $('zvwCartErr'), cartBtn = $('zvwCart'), edit = $('zvwEdit');
+  var mailStep = $('zvwMailStep'), mailInput = $('zvwMail'), mailErr = $('zvwMailErr');
+  var askEl = $('zvwAsk'), askForm = $('zvwAskForm'), askOk = $('zvwAskOk'), askErr = $('zvwAskErr'), consent = $('zvwConsent');
+  var sendBtn = $('zvwSend'), buyBtn = $('zvwBuy'), buyEl = $('zvwBuyPanel');
   var steps = Array.prototype.slice.call(form.querySelectorAll('.zvw-step'));
   var gateStep = steps[0], curEl = gateStep, gate = null;
 
@@ -155,12 +170,13 @@
     var vis = visibleSteps(), i = vis.indexOf(stepEl);
     if (i < 0) stepEl = gateStep;
     curEl = stepEl;
-    result.hidden = true;
+    result.hidden = mailStep.hidden = true;
     form.hidden = false;
     steps.forEach(function (s) { s.hidden = s !== stepEl; });
     var onGate = stepEl === gateStep;
-    nav.hidden = count.hidden = onGate;
-    bar.style.width = onGate ? '4%' : ((i + 1) / (vis.length + 1) * 100) + '%';
+    nav.hidden = false;
+    next.hidden = count.hidden = onGate;
+    bar.style.width = onGate ? '8%' : ((i + 1) / (vis.length + 1) * 100) + '%';
     count.textContent = onGate ? '' : 'Vraag ' + (i + 1) + ' van ' + vis.length;
     next.textContent = i === vis.length - 1 && !onGate ? 'Toon mijn samenstelling' : 'Volgende';
     form.querySelectorAll('[data-zvw-gate]').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-zvw-gate') === gate); });
@@ -175,6 +191,29 @@
     var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     root.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
   }
+
+  /* ---- Stap 0: e-mailadres (alleen in deze browser bewaard) ---- */
+  var email = '', mailFromResult = false;
+  try { email = window.sessionStorage.getItem(EMAIL_KEY) || ''; } catch (x) { /* dan alleen in het geheugen */ }
+  mailInput.value = email;
+  function showMail(moveFocus) {
+    form.hidden = result.hidden = count.hidden = mailErr.hidden = true;
+    mailInput.removeAttribute('aria-invalid');
+    mailStep.hidden = false;
+    bar.style.width = '4%';
+    if (moveFocus) { $('zvwMailH').focus({ preventScroll: true }); toTop(); }
+  }
+  function mailDone() {
+    var val = mailInput.value.trim(), ok = EMAIL_RE.test(val);
+    mailErr.hidden = ok;
+    if (!ok) { mailInput.setAttribute('aria-invalid', 'true'); mailInput.focus(); return; }
+    email = val;
+    try { window.sessionStorage.setItem(EMAIL_KEY, email); } catch (x) { /* blijft in het geheugen */ }
+    if (mailFromResult) { mailFromResult = false; showResult(); } else show(gateStep, true);
+  }
+  $('zvwMailNext').addEventListener('click', mailDone);
+  mailInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); mailDone(); } });
+  mailInput.addEventListener('input', function () { mailErr.hidden = true; mailInput.removeAttribute('aria-invalid'); });
 
   form.addEventListener('click', function (e) {
     var card = e.target.closest('[data-zvw-gate]');
@@ -196,6 +235,7 @@
     paintNotes(stepNotes, noteTexts());
   });
   back.addEventListener('click', function () {
+    if (curEl === gateStep) { showMail(true); return; }
     var vis = visibleSteps(), i = vis.indexOf(curEl);
     show(i > 0 ? vis[i - 1] : gateStep, true);
   });
@@ -278,12 +318,12 @@
   }
 
   /* ---- Uitkomst ---- */
-  var current = null, plan = null, run = 0;
+  var current = null, plan = null, run = 0, buying = false;   // buying = "Ook meteen kopen" staat open
   function mode() { return modeEl.querySelector('input:checked').value; }
 
   function showResult() {
     current = compute();
-    form.hidden = true;
+    form.hidden = mailStep.hidden = true;
     result.hidden = false;
     count.hidden = true;
     bar.style.width = '100%';
@@ -293,23 +333,27 @@
   }
 
   function paintResult() {
-    var c = current, m = mode(), mine = ++run;
-    var empty = !c.fk && !c.parts.length;
+    var c = current, empty = !c.fk && !c.parts.length, contactOnly = c.big || c.needsAlarm;
+    var canBuy = !empty && !contactOnly, m = canBuy && buying ? mode() : 'huur', mine = ++run;
     plan = null;
     cartErr.hidden = leadEl.hidden = priceEl.hidden = true;
-    modeEl.hidden = empty;
     itemsEl.hidden = empty;
+    askEl.hidden = contactOnly;
+    buyBtn.hidden = !canBuy;
+    buyEl.hidden = !canBuy || !buying;
+    buyBtn.setAttribute('aria-expanded', String(!buyEl.hidden));
     cartBtn.hidden = false;
     cartBtn.disabled = true;
     var pkg = c.fk && PACKAGES[c.fk];
-    $('zvwResLead').textContent = empty ? 'U heeft nog geen producten gekozen. Wijzig uw antwoorden om iets toe te voegen.'
+    $('zvwResLead').textContent = empty ? 'U heeft nog geen producten gekozen. Wijzig uw antwoorden, of laat ons met u meedenken.'
       : pkg ? 'Bij uw antwoorden past ' + SOLUTION[c.gate] + ' ' + pkg.name + (c.parts.length || c.floors ? ', met deze uitbreiding' + (c.parts.length > 1 ? 'en' : '') + '.' : '.')
       : 'Deze producten passen bij uw antwoorden.';
     paintItems(c, m);
     paintNotes(notesEl, empty ? [] : noteTexts().concat(c.capped ? ['Waar u "6+" koos, rekenen wij met 6. Heeft u er meer nodig? Dan passen wij de samenstelling graag met u aan.'] : []));
-    if (empty) { cartBtn.hidden = true; return; }
+    paintAsk();
     if (c.big) return toLead('Dit is een groter project', 'Bij meer dan ' + MAX_VIDEO + ' videoproducten of meer dan ' + MAX_CONTACTS + ' magneetcontacten nemen wij het plan graag eerst met u door. Zo weet u zeker dat alles goed op elkaar aansluit.', 'groot project');
     if (c.needsAlarm) return toLead('Hiervoor is een alarmsysteem nodig', 'De sensoren die u koos, werken alleen samen met een alarmsysteem. Kies bij de eerste vraag "Beide", of vraag ons om advies.', 'sensoren zonder alarmsysteem');
+    if (buyEl.hidden) return;
 
     buildPlan(c, m).then(function (p) {
       if (mine !== run) return;
@@ -372,6 +416,86 @@
     }, function () { /* geen extra zin */ });
   }
 
+  /* ---- Antwoorden als leesbare tekst ---- */
+  function question(step) {
+    var lg = step.querySelector('legend').cloneNode(true), sub = lg.querySelector('.zvw-sub');
+    if (sub) sub.remove();
+    return lg.textContent.trim();
+  }
+  function answer(step) {
+    return checked(step.getAttribute('data-name')).map(function (i) { return i.nextElementSibling.textContent.trim(); }).join('; ') || 'Geen';
+  }
+  /* Alle zichtbare vragen met het gekozen antwoord, en de samenstelling. extra = regels voor deze bestemming.
+     Zonder e-mailadres: dat heeft de lead en de order in een eigen veld. */
+  function report(extra, omit) {
+    var out = ['Offertewizard ' + SOLUTION[current.gate], '', 'Antwoorden:'];
+    visibleSteps().forEach(function (s) {
+      if (!omit || omit.indexOf(s.getAttribute('data-name')) === -1) out.push('- ' + question(s) + ' ' + answer(s));
+    });
+    out.push('', 'Samenstelling:');
+    if (itemsEl.hidden) out.push('- geen producten gekozen');
+    else itemsEl.querySelectorAll('li').forEach(function (li) { out.push('- ' + (li.querySelector('.q').textContent + ' ').replace(/^\+ /, '') + li.querySelector('b').textContent); });
+    if (current.capped) out.push('Bij "6+" is met 6 gerekend.');
+    return out.concat(extra.length ? [''] : [], extra).join('\n');
+  }
+  function modeLine() { return 'Huren of kopen: ' + (mode() === 'koop' ? 'kopen' : 'huren') + '.'; }
+  function subject() { return current.gate.replace('-', '_'); }   // onderwerpcodes van het contactformulier
+
+  /* ---- "Wij nemen contact met u op": één lead, pas na deze klik ---- */
+  var sentKey = '', odooKey = '';   // e-mail + tekst van wat er al verstuurd is; andere antwoorden = opnieuw versturen kan
+  function leadText() { return report(current.internal.length ? ['Intern: ' + current.internal.join('; ') + '.'] : []); }
+  function leadKey() { return email + '\n' + leadText(); }
+  function paintAsk() {
+    var sent = sentKey === leadKey();
+    askOk.textContent = sent ? 'Bedankt, wij hebben uw antwoorden ontvangen. Onze klantenservice neemt contact met u op via het e-mailadres dat u heeft ingevuld.' : '';
+    askOk.hidden = !sent;
+    askForm.hidden = sendBtn.hidden = sent;
+    askErr.hidden = true;
+  }
+  function askError(text) { askErr.textContent = text; askErr.hidden = false; }
+  function sending(on) {
+    sendBtn.disabled = edit.disabled = $('zvwAskEdit').disabled = consent.disabled = on;
+    sendBtn.setAttribute('aria-busy', on ? 'true' : 'false');
+    sendBtn.textContent = on ? 'Even geduld…' : 'Wij nemen contact met u op';
+  }
+  /* Zelfde dubbele route als het contactformulier: capture-lead (Supabase) stuurt zelf niets naar Odoo, dus
+     de Odoo-webhook krijgt de lead apart. lead_type is het bestaande contact_page: een nieuw type kent Odoo niet. */
+  function sendOdoo(text) {
+    try {
+      window.ZVLeadWebhook.send(window.ZVMeasurement.buildCallbackLead({
+        lead_type: 'contact_page', cta_location: 'offertewizard', name: NO_NAME, email: email,
+        contact_subject: subject(), message: text, consent: true
+      }), 'contact_page');
+    } catch (e) { /* capture-lead hieronder gaat door */ }
+  }
+  function sendLead() {
+    if (!consent.checked) { askError(askErr.getAttribute('data-consent-error')); consent.focus(); return; }
+    var text = leadText(), key = leadKey(), auth = root.getAttribute('data-lead-key');
+    askErr.hidden = true;
+    sending(true);
+    if (odooKey !== key) { odooKey = key; sendOdoo(text); }
+    window.fetch(root.getAttribute('data-lead-endpoint'), {
+      method: 'POST', keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'apikey': auth, 'Authorization': 'Bearer ' + auth },
+      body: JSON.stringify({ Naam: NO_NAME, Telefoon: NO_PHONE, email: email, Onderwerp: subject(), Voorkeurstijd: 'any', body: text, Bron: BRON, consent: true })
+    }).catch(function () {
+      odooKey = '';   // geen verbinding: dan kwam de Odoo-lead ook niet aan, dus bij een nieuwe poging allebei
+      return null;
+    }).then(function (r) {
+      return r && r.ok ? r.json().catch(function () { return null; }) : null;
+    }).then(function (json) {
+      sending(false);
+      if (!json || !json.ok) { askError('Versturen is niet gelukt. Probeer het opnieuw, of bel ons op 088 122 11 11.'); return; }
+      sentKey = key;
+      paintAsk();
+      askOk.focus({ preventScroll: true });
+    });
+  }
+  sendBtn.addEventListener('click', sendLead);
+  consent.addEventListener('change', function () { askErr.hidden = true; });
+  $('zvwAskEdit').addEventListener('click', function () { mailFromResult = true; showMail(true); });
+  buyBtn.addEventListener('click', function () { buying = !buying; paintResult(); });
+
   /* ---- Naar contact ---- */
   var leadReason = '';
   function toLead(title, text, reason) {
@@ -381,25 +505,13 @@
     leadEl.hidden = false;
     cartBtn.hidden = true;
   }
-  /* Komt in het berichtveld van het contactformulier te staan: de klant leest en bewerkt dit. Daarom geen
-     interne notities en geen antwoord op L3 (dat gaat over gezondheid). */
-  function summary() {
-    var c = current, out = [];
-    out.push('Offertewizard ' + SOLUTION[c.gate] + ', ' + (mode() === 'koop' ? 'kopen' : 'huren') + '.');
-    itemsEl.querySelectorAll('li').forEach(function (li) { out.push('- ' + (li.querySelector('.q').textContent + ' ').replace(/^\+ /, '') + li.querySelector('b').textContent); });
-    if (c.gate === 'langer-thuis') {
-      out.push('Voor: ' + (v('l1') === 'mijzelf' ? 'mijzelf' : 'een naaste') + '. Woont alleen: ' + v('l2') + '. Woonlagen: ' + v('l4') + '.');
-    } else if (alarmOn()) {
-      out.push('Woonlagen: ' + v('a1') + '. Deuren begane grond: ' + num('a2') + '. Ramen begane grond: ' + num('a3') + '.' + (n('a1') >= 2 && v('a4yes') === 'ja' ? ' Bereikbaar op de 1e etage: ' + num('a4count') + '.' : ''));
-    }
-    out.push('Reden voor contact: ' + leadReason + '.');
-    return out.join('\n');
-  }
-  function num(name) { return (v(name) || '').replace('plus', '+'); }
+  /* Er gaat hier niets weg: het contactformulier staat straks klaar met e-mail en antwoorden, en de klant
+     leest, bewerkt en verstuurt dat zelf (één lead). Daarom zonder de interne notities. */
   $('zvwContact').addEventListener('click', function (e) {
     var url = root.getAttribute('data-contact-url');
+    var extra = (buyEl.hidden ? [] : [modeLine()]).concat('Reden voor contact: ' + leadReason + '.');
     try {
-      window.sessionStorage.setItem('zvOfferteLead', JSON.stringify({ summary: summary(), subject: current.gate.replace('-', '_') }));
+      window.sessionStorage.setItem('zvOfferteLead', JSON.stringify({ summary: report(extra), subject: subject(), email: email }));
       url += '?bron=offertewizard';
     } catch (x) { /* zonder sessionStorage: het gewone, lege formulier */ }
     e.preventDefault();
@@ -523,6 +635,7 @@
       // Altijd meesturen: leeg wist de notitie van een eerdere ronde (Shopify bewaart geen leeg attribuut).
       var body = { updates: replaceUpdates(cart, p, direct), attributes: {} };
       body.attributes[INTERNAL_ATTR] = p.internal.join('; ');
+      body.attributes[ANSWERS_ATTR] = p.answers;
       return api('/cart/update.js', body);
     }).then(function (cart) {
       var updates = derivedUpdates(cart, p);
@@ -535,7 +648,7 @@
 
   function busy(on) {
     cartBtn.disabled = on;
-    edit.disabled = on;
+    edit.disabled = buyBtn.disabled = sendBtn.disabled = on;
     modeEl.querySelectorAll('input').forEach(function (i) { i.disabled = on; });
     cartBtn.setAttribute('aria-busy', on ? 'true' : 'false');
     cartBtn.textContent = on ? 'Even geduld…' : 'Naar de winkelwagen';
@@ -548,6 +661,7 @@
   cartBtn.addEventListener('click', function () {
     if (!plan) { paintResult(); return; }   // "Opnieuw proberen"
     var p = plan;
+    p.answers = report([modeLine()], CART_OMIT);
     cartErr.hidden = true;
     busy(true);
     api('/cart.js').then(function (before) {
@@ -566,5 +680,5 @@
   // Terug vanaf /cart via de browsercache: de knop stond nog op "Even geduld…".
   window.addEventListener('pageshow', function (e) { if (e.persisted) busy(false); });
 
-  show(gateStep, false);
+  showMail(false);
 })();
