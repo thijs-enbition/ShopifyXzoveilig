@@ -9,8 +9,8 @@ Vervangt de wizard van 2026-12-11, die alleen een lead per e-mail verstuurde. Di
 op preview-theme 190897357181 en is eerst ongewijzigd vastgelegd (commit 77e7bf2).
 
 Live sinds 2026-12-23: de eerste versie (2b1e33d), de e-mailstap met twee opties op het uitkomstscherm (PR #195)
-en telefoonveld, alleen Odoo en L3 uit het cart-attribuut (PR #196, e516914). Gegevens pas na de vragen en de
-samenstelling van het scherm: `feature/offertewizard-fixes-2026-12-23`, nog niet op `main`.
+telefoonveld, alleen Odoo en L3 uit het cart-attribuut (PR #196, e516914), en gegevens pas na de vragen met de
+samenstelling van het scherm (59e4254).
 
 ## Schermen
 
