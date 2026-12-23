@@ -8,38 +8,42 @@ Pagina `/pages/zelf-samenstellen`. Bestanden: `sections/zelf-samenstellen-wizard
 Vervangt de wizard van 2026-12-11, die alleen een lead per e-mail verstuurde. Die versie stond uitsluitend
 op preview-theme 190897357181 en is eerst ongewijzigd vastgelegd (commit 77e7bf2).
 
-De eerste versie staat live sinds 2026-12-23 (2b1e33d). De e-mailstap en het uitkomstscherm met twee opties
-staan op `feature/offertewizard-email-stap-2026-12-23`.
+Live sinds 2026-12-23: de eerste versie (2b1e33d) en daarna de e-mailstap met twee opties op het uitkomstscherm
+(PR #195, 46f43e7). Telefoonveld, alleen Odoo en L3 uit het cart-attribuut:
+`feature/offertewizard-fixes-2026-12-23`.
 
 ## Wat wordt wanneer verstuurd
 
 | Moment | Wat | Waarheen |
 |---|---|---|
-| Stap 0 (e-mailadres, verplicht) en alle vragen | niets | `sessionStorage` (`zvOfferteEmail`) |
+| Stap 0 (e-mailadres en telefoonnummer, verplicht) en alle vragen | niets | `sessionStorage` (`zvOfferteEmail`, `zvOfferteTelefoon`) |
 | Afhaken vóór of op de uitkomst | niets | |
-| "Wij nemen contact met u op" (primair) | e-mail + alle vragen en antwoorden + samenstelling + interne notities, één lead | Odoo-webhook **en** `capture-lead` |
-| "Ook meteen kopen" → "Naar de winkelwagen" | alle vragen en antwoorden + samenstelling + huren/kopen, geen e-mailadres | cart-attribuut `__offerte_antwoorden`, komt mee op de order |
-| Contactpad (groot project, sensor zonder alarm, niet bestelbaar) | niets bij het doorklikken; het contactformulier staat klaar met e-mail, onderwerp en alle antwoorden | gaat weg als de klant dat formulier verstuurt, één lead |
+| "Wij nemen contact met u op" (primair) | e-mail, telefoon, alle vragen en antwoorden, samenstelling en interne notities, één lead | Odoo-webhook (`ZV_LEAD_ENDPOINT` via `ZVLeadWebhook`) |
+| "Ook meteen kopen" → "Naar de winkelwagen" | alle vragen en antwoorden **behalve L3**, samenstelling, huren/kopen; geen e-mail of telefoon | cart-attribuut `__offerte_antwoorden`, komt mee op de order |
+| Contactpad (groot project, sensor zonder alarm, niet bestelbaar) | niets bij het doorklikken; het contactformulier staat klaar met e-mail, telefoon, onderwerp en alle antwoorden | gaat weg als de klant dat formulier verstuurt, één lead |
 
-- **`capture-lead` stuurt niets naar Odoo.** Dat doet een aparte webhook (`ZV_LEAD_ENDPOINT` via
-  `ZVLeadWebhook`), net als bij het contactformulier. `lead_type` is daarom het bestaande `contact_page`, met
-  `cta_location: offertewizard`; een nieuw type kent Odoo niet.
-- **`capture-lead` weigert een lead zonder naam en telefoon** (400 `missing_required_fields`), en de wizard vraagt
-  die niet. Meegestuurd wordt `Naam niet gevraagd (offertewizard)` en `Niet gevraagd`. Netter is de functie die
-  velden optioneel te laten maken voor deze bron; dat vraagt een Supabase-deploy. Odoo krijgt dezelfde naam en
-  geen telefoonveld.
+- **Alleen Odoo.** De extra verzending naar Supabase `capture-lead` is weg uit de wizard, met de plaatshouders voor
+  naam en telefoon. Het contactformulier zelf gebruikt `capture-lead` nog wel.
+- **`lead_type` = `offertewizard-mijnthuis` of `offertewizard-langerthuis`** (tot dan `contact_page`), met
+  `cta_location: offertewizard`. Of de Automation Rule in Odoo deze types kent is **niet geverifieerd**. De site ziet
+  een fout niet (no-cors) en er is geen kopie in Supabase meer: kent Odoo ze niet, dan kan een lead ongemerkt
+  verdwijnen.
+- **Geen `name` in de lead**, de wizard vraagt geen naam. Zelfde als het Veilig Onderweg-formulier (`onderweg`).
+- **Telefoon, lichte controle** (`phoneOk`): cijfers, spaties, een + vooraan en `- ( ) . /`, met 9 t/m 15 cijfers.
+  Geen controle op land of bestaan. Het nummer gaat weg zoals het is ingetypt.
 - **Toestemming:** het vaste vinkje (`zv-form-copy`, zie `docs/consent-checkboxes-2026-09-16.md`) staat bij de
   primaire knop, niet in stap 0. Er wordt nooit `consent: true` verstuurd zonder vinkje.
-- Lukt `capture-lead` niet, dan ziet de klant een foutmelding en kan het opnieuw. Odoo krijgt de lead dan alleen
-  nogmaals als er helemaal geen verbinding was. Dezelfde antwoorden kunnen na succes niet nog eens verstuurd
-  worden; gewijzigde wel.
+- De klant ziet alleen een foutmelding als er zeker niets weg kan (offline, geen webhook ingesteld). Een
+  geweigerde verzending is niet te zien, zoals bij elk ander leadformulier. `log-webhook-failure` kent de bron
+  `offertewizard` niet en slaat die fout dus ook niet op (zelfde gat als `contact_page` en de checklist).
+- Dezelfde antwoorden kunnen na verzenden niet nog eens verstuurd worden; gewijzigde wel.
 - Wie alleen koopt, stuurt geen lead. De antwoorden staan dan op de order.
 
 ### Privacy: wat de pixels zien (gemeten 2026-12-23)
 
 Op de site draaien web pixels van Meta, Microsoft Clarity (sessie-opnames) en Google.
 
-- **Zet het e-mailadres nooit als tekst op de pagina.** Meta's pixel stuurt bij een klik de omliggende paginatekst
+- **Zet e-mailadres of telefoonnummer nooit als tekst op de pagina.** Meta's pixel stuurt bij een klik de omliggende paginatekst
   mee. Een tussenversie op het testthema toonde het adres op de uitkomst en het stond in het verzoek naar Facebook
   (onderschept, nooit live geweest). In het invoerveld van
   stap 0 gebeurt dat niet. Stap 0 staat ook buiten het `<form>`, want bij een form-submit krijgen pixels alle
@@ -47,9 +51,9 @@ Op de site draaien web pixels van Meta, Microsoft Clarity (sessie-opnames) en Go
 - **`__` maakt een cart-attribuut niet onzichtbaar voor pixels.** `__offerte_antwoorden` staat niet in `/cart.js` en
   is niet leesbaar in Liquid, maar Shopify zet het op elke pagina in de startgegevens voor de pixels (`init.data.cart`).
   In de meting stuurden Meta en Clarity het niet door. Google en de checkout zijn niet gemeten.
-- **Te beslissen vóór live (Thijs):** het attribuut bevat ook L3 ("onrustige nachten", "eten, drinken of naar het
-  toilet"), gezondheidsgegevens dus. `CART_OMIT = ['l3']` in `assets/zv-offerte-wizard.js` laat die vraag weg uit het
-  cart-attribuut; de lead en het contactformulier houden hem.
+- **L3 staat daarom niet in het attribuut** ("onrustige nachten", "eten, drinken of naar het toilet":
+  gezondheidsgegevens; besluit Thijs, 2026-12-23): `CART_OMIT = ['l3']` in `assets/zv-offerte-wizard.js`. De lead en
+  het contactformulier houden de vraag wel. Het gekozen pakket (Zeker of Inzicht) staat gewoon op de order.
 - Clarity neemt de vraagteksten op zoals op elke pagina; `data-clarity-mask` staat op stap 0.
 - Het attribuut blijft aan de winkelwagen hangen, ook als de klant de wizardproducten verwijdert en iets anders
   bestelt. Een nieuwe wizardronde overschrijft het.
@@ -63,8 +67,7 @@ Op de site draaien web pixels van Meta, Microsoft Clarity (sessie-opnames) en Go
 | 3 | Centrale en codebedienpaneel: geen losse regel, zitten in het pakket | n.v.t. | Levi/Robi |
 | 4 | Interne notities in cart-attribuut `_offerte_intern` | `INTERNAL_ATTR` | Robi |
 | 5 | Of TM Odoo Integration de order-attributes `__offerte_antwoorden` en `_offerte_intern` naar de sale-order kopieert: **niet geverifieerd**, niets in deze repo wijst erop. Dat `__`-attributen op de order komen staat in Shopify's documentatie, maar is niet met een echte order getest | Odoo, één testorder | Robi |
-| 6 | Of Odoo een wizard-lead zonder telefoon goed aanmaakt (no-cors: de site ziet een fout niet) | Odoo, één testlead | Robi |
-| 7 | L3 (gezondheid) wel of niet in het cart-attribuut | `CART_OMIT` | Thijs |
+| 6 | Of Odoo een lead met `lead_type` `offertewizard-mijnthuis` / `offertewizard-langerthuis` en zonder naam goed aanmaakt (no-cors: de site ziet een fout niet) | Odoo, één testlead per route, **vóór de merge** | Robi |
 
 ## Regels
 
@@ -100,7 +103,7 @@ bespreken". Geen slotvraag: de losse producten zijn Climax/Alarm.com en horen ni
 Bij 1 en 3 is dit het hele uitkomstscherm. Bij 2 verschijnt het in het koopgedeelte, en blijft "Wij nemen contact
 met u op" gewoon beschikbaar.
 
-Het contactformulier krijgt het e-mailadres, alle vragen en antwoorden en de reden in het berichtveld, en
+Het contactformulier krijgt het e-mailadres, het telefoonnummer, alle vragen en antwoorden en de reden in het berichtveld, en
 `Bron: Offertewizard`. Nooit de interne notities: de klant leest en bewerkt dit.
 
 ## Winkelwagen
@@ -143,3 +146,5 @@ E-mailstap en uitkomstscherm (zelfde dag): dezelfde scenario's opnieuw, plus sta
 herladen), afhaken (0 leads, het adres in geen enkel verzoek), lead op beide routes, dubbelklik, fout 500 en
 geen verbinding met opnieuw proberen, adres wijzigen, lege samenstelling, de drie contactpaden met één lead,
 het attribuut teruggelezen via de Storefront API, en de verzoeken naar Meta en Clarity onderschept en doorzocht.
+Telefoonveld, alleen Odoo en L3 (zelfde dag): alles hierboven opnieuw op die code, plus geldige en ongeldige
+nummers, geen enkel Supabase-verzoek vanuit de wizard, en telefoon mee naar het contactformulier.

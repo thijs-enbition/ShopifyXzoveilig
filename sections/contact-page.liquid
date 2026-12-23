@@ -236,7 +236,7 @@
   ];
 
   // Offertewizard (2026-12-23): a composition that can't go in the cart lands here. The wizard leaves a
-  // summary and the e-mail address in sessionStorage; both go in the form, where the customer can edit them.
+  // summary, the e-mail address and the phone number in sessionStorage; they go in the form, where the customer can edit them.
   var OFFERTE_KEY = 'zvOfferteLead';
   if (/[?&]bron=offertewizard(&|$)/.test(window.location.search)) {
     try {
@@ -250,6 +250,8 @@
         form.elements.Bron.value = 'Offertewizard';
         var mailInput = document.getElementById('c-mail');
         if (offerte.email && !mailInput.value) mailInput.value = offerte.email;
+        var telInput = document.getElementById('c-tel');
+        if (offerte.phone && !telInput.value) telInput.value = offerte.phone;
       }
     } catch (e) { /* no summary: the plain form */ }
   }

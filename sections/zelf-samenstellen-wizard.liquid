@@ -3,8 +3,8 @@
   startvraag: "Mijn Thuis" (route A, Levi's "Beslisboom offertebuilder", 10 dec 2026) en "Langer Thuis"
   (route B, Levi's "Beslisboom Langer Thuis - Nami", 22 dec 2026). Vervangt de beslisboom van 2026-12-11,
   die alleen een lead per e-mail verstuurde.
-  Eerst een verplicht e-mailadres (stap 0, blijft in de browser). Pas op de uitkomst gaat er iets weg:
-  "Wij nemen contact met u op" verstuurt e-mail + antwoorden als lead, "Ook meteen kopen" gaat via de
+  Eerst e-mailadres en telefoonnummer (stap 0, verplicht, blijft in de browser). Pas op de uitkomst gaat er
+  iets weg: "Wij nemen contact met u op" verstuurt gegevens + antwoorden als lead naar Odoo, "Ook meteen kopen" gaat via de
   Cart API naar /cart met de antwoorden als cart-attribuut.
   Volledige uitleg, aannames en open punten: docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md.
 
@@ -30,8 +30,6 @@
   data-base-contents="{{ section.settings.mt_base_contents | escape }}"
   data-outdoor-camera="{{ section.settings.buitencamera_default | default: 'buitencamera_wifi' | escape }}"
   data-cart-url="{{ routes.cart_url }}"
-  data-lead-endpoint="{{ section.settings.capture_lead_endpoint | escape }}"
-  data-lead-key="{{ section.settings.capture_lead_anon_key | escape }}"
   data-contact-url="{% render 'zv-route', key: 'contact' %}">
   <div class="wrap">
     <div class="zvw-card">
@@ -48,18 +46,25 @@
 
       {%- comment -%}
         Stap 0. Bewust buiten het <form>: Shopify geeft bij een form-submit alle veldwaarden door aan de
-        web pixels, en elke "Volgende" is een submit. Het adres gaat pas weg bij het versturen van de lead.
+        web pixels, en elke "Volgende" is een submit. De gegevens gaan pas weg bij het versturen van de lead.
         data-clarity-mask: Microsoft Clarity (sessie-opnames, draait op deze site) mag dit niet opnemen.
       {%- endcomment -%}
       <div class="zvw-qform" id="zvwMailStep" role="group" aria-labelledby="zvwMailH" data-clarity-mask="true">
         <div>
           <h2 id="zvwMailH" tabindex="-1">Voor uw antwoorden</h2>
-          <p class="zvw-res-lead" id="zvwMailP">Vul uw e-mailadres in. Onze klantenservice neemt contact met u op.</p>
+          <p class="zvw-res-lead" id="zvwMailP">Vul uw e-mailadres en telefoonnummer in. Onze klantenservice neemt contact met u op.</p>
         </div>
-        <div class="zvw-field">
-          <label for="zvwMail">E-mailadres</label>
-          <input id="zvwMail" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="uw@email.nl" required aria-describedby="zvwMailErr">
-          <div class="zvw-err" id="zvwMailErr" role="alert" hidden>Vul een geldig e-mailadres in.</div>
+        <div class="zvw-fields">
+          <div class="zvw-field">
+            <label for="zvwMail">E-mailadres</label>
+            <input id="zvwMail" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="uw@email.nl" required aria-describedby="zvwMailErr">
+            <div class="zvw-err" id="zvwMailErr" role="alert" hidden>Vul een geldig e-mailadres in.</div>
+          </div>
+          <div class="zvw-field">
+            <label for="zvwTel">Telefoonnummer</label>
+            <input id="zvwTel" type="tel" inputmode="tel" autocomplete="tel" placeholder="{% render 'zv-form-copy', key: 'phone_placeholder' %}" required aria-describedby="zvwTelErr">
+            <div class="zvw-err" id="zvwTelErr" role="alert" hidden>Vul een geldig telefoonnummer in.</div>
+          </div>
         </div>
         <div class="zvw-nav"><button type="button" class="zvw-next" id="zvwMailNext">Verder</button></div>
       </div>
@@ -250,12 +255,12 @@
         <ul class="zvw-notes" id="zvwNotes" hidden></ul>
 
         {%- comment -%}
-          Zet het ingevulde e-mailadres hier nooit als tekst neer: de Meta-pixel stuurt bij een klik de
+          Zet het ingevulde e-mailadres of telefoonnummer hier nooit als tekst neer: de Meta-pixel stuurt bij een klik de
           omliggende paginatekst mee (gemeten 2026-12-23). In het invoerveld van stap 0 gebeurt dat niet.
         {%- endcomment -%}
         <div class="zvw-ask" id="zvwAsk">
           <div class="zvw-ask__form" id="zvwAskForm">
-            <p>Onze klantenservice bekijkt uw antwoorden en neemt contact met u op via het e-mailadres dat u heeft ingevuld. <button type="button" class="zvw-link" id="zvwAskEdit">E-mailadres controleren</button></p>
+            <p>Onze klantenservice bekijkt uw antwoorden en neemt contact met u op via de gegevens die u heeft ingevuld. <button type="button" class="zvw-link" id="zvwAskEdit">Gegevens controleren</button></p>
             <label class="zvw-consent"><input type="checkbox" id="zvwConsent" aria-describedby="zvwAskErr"><span>{% render 'zv-form-copy', key: 'consent' %}</span></label>
             <div class="zvw-err" id="zvwAskErr" role="alert" data-consent-error="{% render 'zv-form-copy', key: 'consent_error' %}" hidden></div>
           </div>
@@ -363,7 +368,7 @@
 .zv-wiz .zvw-lead { padding:18px; background:var(--indigo-soft); border-radius:14px; }
 .zv-wiz .zvw-lead h3 { font-size:17px; font-weight:900; color:var(--indigo); margin:0 0 4px; }
 .zv-wiz .zvw-lead p { font-size:14.5px; font-weight:600; color:var(--indigo); margin:0 0 14px; }
-.zv-wiz .zvw-field { max-width:420px; }
+.zv-wiz .zvw-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
 .zv-wiz .zvw-field label { display:block; font-size:13.5px; font-weight:800; color:var(--indigo); margin-bottom:7px; }
 .zv-wiz .zvw-field input { width:100%; box-sizing:border-box; font-family:inherit; font-size:16px; font-weight:600; color:var(--ink); background:#fff; border:1.5px solid var(--line-2); border-radius:12px; padding:13px 15px; }
 .zv-wiz .zvw-field input:focus { outline:2px solid var(--indigo); outline-offset:2px; border-color:var(--indigo); box-shadow:none; }
@@ -382,7 +387,7 @@
 .zv-wiz .zvw-consent span { font-size:13.5px; font-weight:600; line-height:1.5; color:var(--indigo); }
 .zv-wiz .zvw-consent a { color:var(--indigo); font-weight:800; }
 .zv-wiz .zvw-buy { display:flex; flex-direction:column; align-items:flex-start; gap:14px; padding:18px; border:1px solid var(--line); border-radius:14px; background:#fff; }
-@media(max-width:620px){ .zv-wiz .zvw-gate { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:620px){ .zv-wiz .zvw-fields, .zv-wiz .zvw-gate { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:520px){ .zv-wiz .zvw-opt { flex:1 1 100%; } .zv-wiz .zvw-nav { flex-direction:column-reverse; align-items:stretch; } .zv-wiz .zvw-next, .zv-wiz .zvw-back { text-align:center; } .zv-wiz .zvw-lead .zvw-next { display:block; } .zv-wiz .zvw-mode, .zv-wiz .zvw-buy .zvw-next { align-self:stretch; } .zv-wiz .zvw-ask__acts { flex-direction:column; align-items:stretch; } .zv-wiz .zvw-mode label { flex:1; text-align:center; } }
 @media(prefers-reduced-motion:reduce){ .zv-wiz .zvw-bar, .zv-wiz .zvw-next { transition:none; } }
 {% endstylesheet %}
@@ -424,21 +429,6 @@
       ],
       "default": "buitencamera_wifi",
       "info": "AANNAME, te bevestigen door Levi/Robi."
-    },
-    { "type": "header", "content": "Lead versturen (Supabase capture-lead)" },
-    {
-      "type": "text",
-      "id": "capture_lead_endpoint",
-      "label": "capture-lead endpoint URL",
-      "default": "https://lfwkpbooieiesuvblvse.supabase.co/functions/v1/capture-lead",
-      "info": "Zelfde adres als op de contactpagina."
-    },
-    {
-      "type": "text",
-      "id": "capture_lead_anon_key",
-      "label": "Supabase anon (public) API key",
-      "default": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxmd2twYm9vaWVpZXN1dmJsdnNlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0NjI2ODYsImV4cCI6MjEwNTAzODY4Nn0.mwOnoWN2pDZ5J8nj0RfEMbnrH8HUei0C6qCKGt4twaE",
-      "info": "De publieke anon key, niet de service role key."
     }
   ],
   "presets": [{ "name": "Zelf samenstellen wizard" }]
