@@ -237,7 +237,9 @@
 
   // Offertewizard (2026-12-23): a composition that can't go in the cart lands here. The wizard leaves a
   // summary, the e-mail address and the phone number in sessionStorage; they go in the form, where the customer can edit them.
-  var OFFERTE_KEY = 'zvOfferteLead';
+  // "details" (the composition and the reason) is not shown to the visitor (Thijs, 2026-12-23): it is added
+  // below the message when the form is sent.
+  var OFFERTE_KEY = 'zvOfferteLead', offerteDetails = '';
   if (/[?&]bron=offertewizard(&|$)/.test(window.location.search)) {
     try {
       var offerte = JSON.parse(window.sessionStorage.getItem(OFFERTE_KEY) || 'null');
@@ -248,6 +250,7 @@
         msgInput.rows = Math.min(offerte.summary.split('\n').length + 1, 14);
         if (subjectInput.querySelector('option[value="' + offerte.subject + '"]')) subjectInput.value = offerte.subject;
         form.elements.Bron.value = 'Offertewizard';
+        offerteDetails = offerte.details || '';
         var mailInput = document.getElementById('c-mail');
         if (offerte.email && !mailInput.value) mailInput.value = offerte.email;
         var telInput = document.getElementById('c-tel');
@@ -283,6 +286,7 @@
     var payload = {};
     formData.forEach(function (value, key) { payload[key] = value; });
     payload.consent = !!(consentInput && consentInput.checked);
+    if (offerteDetails) payload.body = [payload.body, offerteDetails].filter(Boolean).join('\n\n');
 
     // Additive Odoo CRM dual-write — fires independently, never blocks or waits on the
     // Supabase capture-lead call below. See docs/contact-odoo-dual-write-2026-09-16.md
