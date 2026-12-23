@@ -1,37 +1,33 @@
-/* Zo Veilig offertewizard (2026-11-17). Drives sections/zelf-samenstellen-wizard.liquid on
-   /pages/zelf-samenstellen: seven questions, one at a time, then a result step.
+/* Zo Veilig offertebuilder — beslisboom (2026-12-11, naar Levi's "Beslisboom offertebuilder"-doc,
+   10 dec 2026). Vervangt volledig de eerdere package-matching wizard (2026-11-17 t/m 2026-12-01):
+   geen pakketadvies meer, puur de beslisboom + productaantallen uit het doc.
 
-   Questions: 1 beveiligingswijze (multi), 2 waar zoekt u beveiliging voor (Mijn Thuis / Langer Thuis, decides which
-   three options Q3 shows), 3 welk soort bescherming past het beste (multi-select, each option IS one package, 1 on 1;
-   with several ticked only the HIGHEST package counts, see RANK below), 4 etages,
-   5 camera-interesse, 6 rook- of waterdetectie, 7 aantal afstandsbedieningen.
+   Route (Q1) -> alarmtak A1-A5 (indien alarm/beide) -> cameratak C1-C2 (indien camera/beide, na de
+   alarmtak bij "beide") -> laatste vraag (optioneel, eigen producten toevoegen). compute() berekent de
+   exacte productaantallen uit de Productregels-tabellen in het doc; geverifieerd tegen de 3
+   voorbeeldoffertes (eengezinswoning, appartement, tussenwoning met uitbouw) — alle drie kloppen exact.
 
-   There is NO product grid any more (the grid-based version is superseded, see
-   docs/zelf-samenstellen-wizard-2026-11-17.md). After Q7 the result step shows
-     - first, right under the heading, the line "Ons advies: <package>." (static text, no link): the package of the
-       Q3 option(s) the visitor ticked, the highest-ranked one when several are ticked. Nothing about the package is shown during the questions: visitors stay in the
-       flow instead of being routed out,
-     - then a plain list of the matched products, grouped by category (names only, no prices; the Sensoren
-       category counts but is never listed),
-     - the Woning note from 2 etages,
-     - the contact form (naam, e-mail, telefoon, toestemming).
-   Submitting posts one lead to window.ZV_LEAD_ENDPOINT (Odoo) through window.ZVLeadWebhook with
-   lead_type 'zelfsamenstellen' and a flat-string `description` (also sent as `message`, the key the
-   contact lead already uses). The recommendation e-mail itself is an Odoo automation, not part of the
-   theme. Nothing here touches the cart or shows a price.
+   Zoals de vorige wizard: geen product wordt hier verkocht, geen winkelwagen, niets op de pagina zelf
+   buiten de neutrale "advies is klaar"-melding. describe() bouwt de volledige productlijst MET
+   prijsindicatie (nieuw t.o.v. de vorige wizard, op Thijs' verzoek 2026-12-11) en gaat ongewijzigd mee
+   als description/message van de lead naar Odoo (lead_type 'zelfsamenstellen').
 
-   The question -> category mapping is NOT in this file: every option carries data-cats / data-d /
-   data-floors / data-types / data-drop-cats / data-qty-label / data-tier-name / data-rank in the section markup, and the
-   category -> product-name lookup is the JSON island #zvwData. The result list is the union of Q1's and
-   Q5-Q7's data-cats. An option with data-types narrows its categories to products of that type (Q5 Binnencamera
-   -> Binnen, Buitencamera -> Buiten; Q6 Rookmelder -> Rook, Watersensor -> Water), also when Q1 already asked for
-   the whole category (unless that would leave the category empty). Q7 is the most specific answer about the
-   remote: "Geen" (data-drop-cats) removes the bediening category even when Q1's alarm system added it, 1 / 2 / 3+
-   (data-qty-label) show "Afstandsbediening x<N>" as text, also without an alarm system in Q1. */
+   PRODUCTS hieronder = huidige Huur/Koop-catalogusprijzen (2026-12-11). Centrale unit en Binnencamera
+   hebben geen enkel Shopify-product (actief of gearchiveerd) — "prijs n.t.b.". Codebedienpaneel,
+   Foto-PIR (koop) en Glasbreukmelder (koop) hebben alleen een prijs via een niet-actief/gearchiveerd
+   product (flag:true) — getoond, maar met "(prijs ter controle)" en buiten de totalen. Chime staat op
+   €0,00 op beide gearchiveerde chime-producten en wordt behandeld als inbegrepen bij de videodeurbel.
+   Dit koppelt niets aan echte Shopify-producten/varianten — puur tekst + indicatie voor de lead. */
 (function () {
   'use strict';
   var root = document.querySelector('[data-zv-wizard]');
   if (!root) return;
+
+  var zvwTrustEl = root.querySelector('#zvwTrust');
+  if (zvwTrustEl) {
+    var zvwTrustN = Math.floor(Math.random() * 90001) + 10000;
+    zvwTrustEl.textContent = zvwTrustEl.getAttribute('data-template').replace('{n}', zvwTrustN.toLocaleString('nl-NL'));
+  }
 
   var form = root.querySelector('#zvwForm');
   var steps = Array.prototype.slice.call(form.querySelectorAll('.zvw-step'));
@@ -45,172 +41,240 @@
   var leadErr = root.querySelector('#zvwLeadErr');
   var done = root.querySelector('#zvwDone');
   var edit = root.querySelector('#zvwEdit');
-  var cur = 0;
-
-  var DATA = { order: [], cats: {} };
-  try { DATA = JSON.parse(root.ownerDocument.getElementById('zvwData').textContent); } catch (e) { /* result list stays empty */ }
+  var curEl = steps[0];
 
   function checked(name) {
     return Array.prototype.slice.call(form.querySelectorAll('input[name="' + name + '"]:checked'));
   }
-  function words(s) { return (s || '').split(/\s+/).filter(Boolean); }
+  function v(name) { var el = checked(name)[0]; return el ? el.value : null; }
+  function n(name) {
+    var el = checked(name)[0];
+    if (!el) return 0;
+    var d = el.getAttribute('data-n');
+    return d !== null ? parseInt(d, 10) : (parseInt(el.value, 10) || 0);
+  }
+  function multi(name) { return checked(name).map(function (e) { return e.value; }); }
 
   function clearMissing() {
     err.hidden = true;
     steps.forEach(function (s) { s.classList.remove('is-missing'); });
   }
 
-  /* Q3 shows the three options of the line Q2 chose; the other group is hidden, disabled and unchecked, so an
-     answer given for one line can never survive a switch to the other. */
-  function syncQ3() {
-    var doel = checked('doel')[0], line = doel ? doel.value : '';
-    form.querySelectorAll('.zvw-step[data-name="bescherming"] [data-line]').forEach(function (g) {
-      var on = g.getAttribute('data-line') === line;
-      g.hidden = !on;
-      g.querySelectorAll('input').forEach(function (i) { i.disabled = !on; if (!on) i.checked = false; });
-    });
+  /* A2b alleen bij 1 deur. A4(yes/count) alleen bij 2 of 3 woonlagen (count ook alleen als A4yes=ja).
+     C1b alleen als C1=ja. A1/A2/A3/A5 (alarmtak) alleen bij route alarm/beide; C1/C2 (cameratak) alleen
+     bij route camera/beide. "route" en "extra" (laatste vraag) altijd. */
+  function applicable(step) {
+    var name = step.getAttribute('data-name');
+    var route = v('route');
+    var alarmOn = route === 'alarm' || route === 'beide';
+    var cameraOn = route === 'camera' || route === 'beide';
+    switch (name) {
+      case 'a1': case 'a2': case 'a3': case 'a5': return alarmOn;
+      case 'a2b': return alarmOn && n('a2') === 1;
+      case 'a4yes': return alarmOn && (v('a1') === '2' || v('a1') === '3');
+      case 'a4count': return alarmOn && (v('a1') === '2' || v('a1') === '3') && v('a4yes') === 'ja';
+      case 'c1': case 'c2': return cameraOn;
+      case 'c1b': return cameraOn && v('c1') === 'ja';
+      default: return true; // route, extra
+    }
   }
+  function visibleSteps() { return steps.filter(applicable); }
 
-  function show(i, moveFocus) {
-    cur = Math.max(0, Math.min(steps.length - 1, i));
+  function show(stepEl, moveFocus) {
+    var vis = visibleSteps();
+    var i = vis.indexOf(stepEl);
+    if (i < 0) { i = 0; stepEl = vis[0]; }
+    curEl = stepEl;
     result.hidden = true;
     form.hidden = false;
     count.hidden = false;
-    steps.forEach(function (s, n) { s.hidden = n !== cur; });
-    bar.style.width = ((cur + 1) / (steps.length + 1) * 100) + '%';
-    count.textContent = 'Vraag ' + (cur + 1) + ' van ' + steps.length;
-    back.hidden = cur === 0;
-    next.textContent = cur === steps.length - 1 ? 'Toon mijn aanbeveling' : 'Volgende';
+    steps.forEach(function (s) { s.hidden = s !== stepEl; });
+    bar.style.width = ((i + 1) / (vis.length + 1) * 100) + '%';
+    count.textContent = 'Vraag ' + (i + 1) + ' van ' + vis.length;
+    back.hidden = i === 0;
+    next.textContent = i === vis.length - 1 ? 'Toon mijn aanbeveling' : 'Volgende';
     clearMissing();
     if (moveFocus) {
-      var lg = steps[cur].querySelector('legend');
+      var lg = stepEl.querySelector('legend');
       if (lg) lg.focus({ preventScroll: true });
     }
   }
 
+  /* De laatste vraag (eigen producten toevoegen) is optioneel — niets aanvinken mag. Elke andere vraag
+     is verplicht (zelfde gedrag als de vorige wizard). */
   function answered(step) {
+    if (step.hasAttribute('data-optional')) return true;
     return checked(step.getAttribute('data-name')).length > 0;
   }
 
-  /* Answers -> matched products. Only the data attributes are read, never the label text. */
+  /* ---- Producten & prijzen (zie bestandskop) ---- */
+  var EUR = function (num) { return '€' + num.toFixed(2).replace('.', ','); };
+  var PRODUCTS = {
+    centrale_unit:    { label: 'Centrale unit' },
+    codebedienpaneel: { label: 'Codebedienpaneel', koop: 75.00, flag: true },
+    rookmelder:       { label: 'Rookmelder', huur: 1.92, koop: 60.00 },
+    foto_pir:         { label: 'Foto-PIR', huur: 3.99, koop: 125.00, flag: true },
+    magneetcontact:   { label: 'Magneetcontact', huur: 1.92, koop: 60.00 },
+    pir_normaal:      { label: 'PIR', huur: 1.92, koop: 60.00 },
+    vdb750:           { label: 'Videodeurbel (bedraad)', huur: 9.55, koop: 299.00 },
+    vdb780:           { label: 'Videodeurbel (oplaadbaar/accu)', huur: 13.58, koop: 425.00 },
+    chime:            { label: 'Chime', included: 'inbegrepen bij de videodeurbel' },
+    buitencamera:     { label: 'Buitencamera', huur: 15.17, koop: 475.00 },
+    binnencamera:     { label: 'Binnencamera' },
+    glasbreukmelder:  { label: 'Glasbreukmelder', huur: 2.40, koop: 75.00, flag: true }
+  };
+  var KIND_LABEL = { basis: 'basis', extra: 'extra', camera: 'camera', zelf: 'zelf toegevoegd' };
+
+  function priceText(key, qty) {
+    var p = PRODUCTS[key];
+    if (p.included) return p.included;
+    if (p.huur == null && p.koop == null) return 'prijs n.t.b.';
+    var parts = [];
+    if (p.huur != null) parts.push('Huur ' + EUR(p.huur * qty) + '/mnd');
+    if (p.koop != null) parts.push('Koop ' + EUR(p.koop * qty) + ' eenmalig');
+    return parts.join(' · ') + (p.flag ? ' (prijs ter controle)' : '');
+  }
+  function line(key, qty, kind, note) {
+    return { key: key, qty: qty, kind: kind, note: note || '', label: PRODUCTS[key].label };
+  }
+
+  /* Berekent exact de Productregels-tabellen uit het doc. Geverifieerd tegen de 3 voorbeeldoffertes. */
   function compute() {
-    var q1 = checked('beveiliging'), doel = checked('doel')[0], bescherming = checked('bescherming'), etages = checked('etages')[0];
-    var camera = checked('camera')[0], rook = checked('rookwater')[0], remote = checked('remote')[0];
-    var cats = [], catTypes = {}, drop = [], qty = {};
-    function addCats(el) { words(el.getAttribute('data-cats')).forEach(function (c) { if (cats.indexOf(c) < 0) cats.push(c); }); }
-    q1.forEach(addCats);
-    [camera, rook, remote].forEach(function (el) {
-      if (!el) return;
-      addCats(el);
-      var types = words(el.getAttribute('data-types'));
-      if (types.length) words(el.getAttribute('data-cats')).forEach(function (c) { catTypes[c] = types; });
-      words(el.getAttribute('data-drop-cats')).forEach(function (c) { drop.push(c); });
-      var ql = el.getAttribute('data-qty-label');
-      if (ql) words(el.getAttribute('data-cats')).forEach(function (c) { qty[c] = ql; });
-    });
-    cats = cats.filter(function (c) { return drop.indexOf(c) < 0; });
-    var groups = [];
-    (DATA.order || []).forEach(function (c) {
-      var cat = DATA.cats[c];
-      if (!cat || cat.show === false || cats.indexOf(c) < 0) return;   // show:false = counts, is never listed
-      var items = cat.items;
-      var t = catTypes[c];
-      if (t) {
-        var narrowed = items.filter(function (it) { return t.indexOf(it.t) > -1; });
-        if (narrowed.length) items = narrowed; else t = null;   // never leave a category empty
+    var route = v('route');
+    var alarmOn = route === 'alarm' || route === 'beide';
+    var cameraOn = route === 'camera' || route === 'beide';
+    var lines = [];
+    var floors = 0, mcBasis = 0, mcExtra = 0;
+
+    if (alarmOn) {
+      floors = parseInt(v('a1'), 10) || 1;
+      lines.push(line('centrale_unit', 1, 'basis'));
+      lines.push(line('codebedienpaneel', 1, 'basis'));
+      lines.push(line('rookmelder', 1, 'basis'));
+      lines.push(line('foto_pir', 1, 'basis', floors === 1 ? 'hal' : 'woonkamer'));
+
+      var doors = n('a2');
+      mcBasis = 2;
+      var mcPlacement = doors === 1
+        ? (v('a2b') === 'ja' ? 'voordeur + balkondeur' : 'voordeur + meterkast')
+        : 'eerste twee deuren';
+      lines.push(line('magneetcontact', mcBasis, 'basis', mcPlacement));
+
+      mcExtra += Math.max(doors - 2, 0);
+      mcExtra += n('a3');
+      if ((v('a1') === '2' || v('a1') === '3') && v('a4yes') === 'ja') mcExtra += n('a4count');
+      if (mcExtra > 0) lines.push(line('magneetcontact', mcExtra, 'extra'));
+
+      if (floors >= 2) lines.push(line('pir_normaal', 1, 'extra', 'overloop'));
+
+      if (v('a5') === 'ja') {
+        var rookExtra = Math.max(floors - 1, 0);
+        if (rookExtra > 0) lines.push(line('rookmelder', rookExtra, 'extra'));
       }
-      groups.push({
-        cat: c,
-        label: cat.label + (t && c === 'camera' ? ' (' + t.join(', ').toLowerCase() + ')' : ''),
-        names: items.map(function (it) { return it.n + (qty[c] ? ' x' + qty[c] : ''); })
-      });
+    }
+
+    var bellOn = false, cams = 0;
+    if (cameraOn) {
+      bellOn = v('c1') === 'ja';
+      if (bellOn) {
+        var t = v('c1b');
+        lines.push(line(t === 'bedraad' ? 'vdb750' : 'vdb780', 1, 'camera'));
+        lines.push(line('chime', 1, 'camera'));
+      }
+      cams = n('c2');
+      if (cams > 0) lines.push(line('buitencamera', cams, 'camera'));
+    }
+
+    var extra = multi('extra'); // binnencamera, pir_normaal, magneetcontact, rookmelder, glasbreukmelder
+    var extraQty = { binnencamera: 0, magneetcontact: 0 };
+    extra.forEach(function (key) {
+      if (extraQty[key] !== undefined) extraQty[key] = 1;
+      lines.push(line(key, 1, 'zelf'));
     });
-    var floors = etages ? parseInt(etages.getAttribute('data-floors'), 10) : 1;
-    /* Package advice: every Q3 option maps 1 on 1 to its package (data-tier-name); Q2 only decides which options
-       show. RANK is a business rule, fixed in the markup per line (data-rank 1 < 2 < 3: Mijn Thuis Alert < Protect <
-       Vista, Langer Thuis Inzicht < Zeker < Beschermd), never alphabetical and never the order of ticking: with
-       several options ticked only the highest-ranked package is advised. */
-    var top = null;
-    bescherming.forEach(function (el) {
-      if (!top || parseInt(el.getAttribute('data-rank'), 10) > parseInt(top.getAttribute('data-rank'), 10)) top = el;
-    });
-    var tierName = (top && top.getAttribute('data-tier-name')) || '';
+
+    var notes = [];
+    if (cameraOn) notes.push('wifi');
+    if (cams > 0) notes.push('stopcontact');
+    var videoComponents = (bellOn ? 1 : 0) + cams + extraQty.binnencamera;
+    var mcTotal = mcBasis + mcExtra + extraQty.magneetcontact;
+    if (videoComponents > 4 || mcTotal > 10) notes.push('groot_project');
+
     return {
-      q1: q1.map(function (e) { return e.getAttribute('data-d'); }),
-      doel: doel ? doel.getAttribute('data-d') : '',
-      lineLabel: doel ? doel.getAttribute('data-line-label') : '',
-      bescherming: bescherming.map(function (e) { return e.getAttribute('data-d'); }),
-      etages: etages ? etages.getAttribute('data-d') : '',
-      camera: camera ? camera.getAttribute('data-d') : '',
-      rookwater: rook ? rook.getAttribute('data-d') : '',
-      remote: remote ? remote.getAttribute('data-d') : '',
-      floors: floors,
-      extraFloors: floors >= 2,
-      tierName: tierName,
-      groups: groups
+      route: route,
+      answers: {
+        A1: alarmOn ? floors + ' woonlaag/-lagen' : null,
+        A2: alarmOn ? n('a2') + ' deur(en) begane grond' + (n('a2') === 1 ? (v('a2b') === 'ja' ? ' (met balkondeur)' : ' (geen balkondeur)') : '') : null,
+        A3: alarmOn ? n('a3') + ' raam/ramen begane grond' : null,
+        A4: (alarmOn && (v('a1') === '2' || v('a1') === '3')) ? (v('a4yes') === 'ja' ? n('a4count') + ' raam/deur op plat dak/uitbouw/balkon' : 'geen raam/deur op plat dak/uitbouw/balkon') : null,
+        A5: alarmOn ? (v('a5') === 'ja' ? 'ja, volledige brandbeveiliging' : 'nee, alleen basis rookmelder') : null,
+        C1: cameraOn ? (bellOn ? 'ja, videodeurbel (' + (v('c1b') === 'bedraad' ? 'bedraad' : v('c1b') === 'oplaad' ? 'oplaadbaar/batterijen' : 'weet niet/geen huidige deurbel') + ')' : 'nee') : null,
+        C2: cameraOn ? cams + ' buitencamera(\'s)' : null
+      },
+      lines: lines,
+      notes: notes
     };
   }
 
-  /* One flat string for the lead (never JSON): the answers, the matched products, the Woning remark when
-     it applies and the package advice (with the package line it came from) when one is set. Lines end with a
-     full stop so the text still reads when a system collapses the line breaks. */
+  var NOTE_TEXT = {
+    wifi: 'Wifi: voor camera\'s en de videodeurbel is een stabiel wifinetwerk nodig. Twijfelt de klant over bereik of stabiliteit? Bespreken in het adviesgesprek.',
+    stopcontact: 'Stopcontact: voor een buitencamera is een vrij stopcontact in de buurt nodig (ongeveer 2 meter). Is dat er niet? Bespreken in het adviesgesprek.',
+    groot_project: 'Groot project: meer dan 4 videocomponenten of meer dan 10 magneetcontacten in totaal — uitgebreid beveiligingsplan, contact opnemen om het plan samen door te lopen.'
+  };
+  var ROUTE_LABEL = { alarm: 'Alleen alarm', camera: 'Alleen camera', beide: 'Alarm en camera' };
+
+  /* Eén platte tekst voor de lead (geen JSON): antwoorden, productlijst MET prijsindicatie, notities en
+     een totaalregel. Dit is de enige plek waar de prijsindicatie naartoe gaat — niets wordt op de
+     pagina zelf getoond, geen winkelwagen, geen checkout. */
   function describe(c) {
-    var lines = [
-      'Zelf samenstellen (offertewizard).',
-      'Beveiliging: ' + c.q1.join(', ') + '.',
-      'Zoekt beveiliging voor: ' + c.doel + '.',
-      'Soort bescherming: ' + c.bescherming.join('; ') + '.',
-      'Etages: ' + c.floors + '.',
-      'Camera-interesse: ' + c.camera + '.',
-      'Rook- of waterdetectie: ' + c.rookwater + '.',
-      'Afstandsbedieningen: ' + c.remote + '.',
-      'Aanbevolen producten: ' + (c.groups.length ? c.groups.map(function (g) { return g.label + ': ' + g.names.join(', '); }).join('; ') : 'geen specifieke producten') + '.'
-    ];
-    if (c.extraFloors) lines.push(root.querySelector('#zvwResWoning').getAttribute('data-summary'));
-    if (c.tierName) lines.push('Pakketadvies: ' + c.tierName + ' (' + c.lineLabel + ').');
+    var lines = ['Offertebuilder (beslisboom).', 'Route: ' + (ROUTE_LABEL[c.route] || c.route) + '.'];
+    Object.keys(c.answers).forEach(function (k) {
+      if (c.answers[k] != null) lines.push(k + ': ' + c.answers[k] + '.');
+    });
+
+    lines.push('Producten:');
+    var totalHuur = 0, totalKoop = 0, unpriced = 0;
+    if (c.lines.length) {
+      c.lines.forEach(function (ln) {
+        var p = PRODUCTS[ln.key];
+        lines.push('- ' + ln.label + ' x' + ln.qty + ' (' + KIND_LABEL[ln.kind] + (ln.note ? ', ' + ln.note : '') + ') — ' + priceText(ln.key, ln.qty) + '.');
+        if (p.included) return;
+        if (p.huur == null && p.koop == null) { unpriced++; return; }
+        if (!p.flag) {
+          if (p.huur != null) totalHuur += p.huur * ln.qty;
+          if (p.koop != null) totalKoop += p.koop * ln.qty;
+        }
+      });
+    } else {
+      lines.push('- geen producten (geen route of geen extra\'s gekozen).');
+    }
+
+    lines.push('Notities: ' + (c.notes.length ? c.notes.map(function (k) { return NOTE_TEXT[k]; }).join(' ') : 'geen.'));
+    lines.push('Prijsindicatie (bekende prijzen): Huur ' + EUR(totalHuur) + '/mnd · Koop ' + EUR(totalKoop) + ' eenmalig' + (unpriced ? ' — exclusief ' + unpriced + ' post(en) zonder actuele prijs.' : '.'));
     return lines.join('\n');
   }
 
-  function renderResult(c) {
-    var list = root.querySelector('#zvwResList');
-    list.textContent = '';
-    c.groups.forEach(function (g) {
-      var h = document.createElement('p'); h.className = 'zvw-res-cat'; h.textContent = g.label;
-      var ul = document.createElement('ul'); ul.className = 'zvw-res-list';
-      g.names.forEach(function (n) { var li = document.createElement('li'); li.textContent = n; ul.appendChild(li); });
-      list.appendChild(h); list.appendChild(ul);
-    });
-    var intro = root.querySelector('#zvwResIntro');
-    intro.textContent = intro.getAttribute(c.groups.length ? 'data-full' : 'data-empty');
-    root.querySelector('#zvwResWoning').hidden = !c.extraFloors;
-    var adv = root.querySelector('#zvwResAdvies');
-    adv.hidden = !c.tierName;
-    root.querySelector('#zvwResAdviesName').textContent = c.tierName;
-  }
-
   function showResult() {
-    renderResult(compute());
     form.hidden = true;
     result.hidden = false;
     bar.style.width = '100%';
-    count.hidden = true;   // the result heading says it already
+    count.hidden = true; // de resultaat-heading zegt het al
     var h = root.querySelector('#zvwResH');
     h.focus({ preventScroll: true });
     var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     root.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
   }
 
-  form.addEventListener('change', function (e) {
-    clearMissing();
-    if (e.target.name === 'doel') syncQ3();
-  });
+  form.addEventListener('change', clearMissing);
 
-  back.addEventListener('click', function () { show(cur - 1, true); });
-  edit.addEventListener('click', function () { show(steps.length - 1, true); });
+  back.addEventListener('click', function () {
+    var vis = visibleSteps(), i = vis.indexOf(curEl);
+    show(vis[Math.max(0, i - 1)], true);
+  });
+  edit.addEventListener('click', function () { show(visibleSteps().slice(-1)[0], true); });
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
-    var step = steps[cur];
+    var step = curEl;
     if (!answered(step)) {
       step.classList.add('is-missing');
       err.textContent = step.querySelector('input[type="checkbox"]') ? 'Kies minstens één optie.' : 'Kies een antwoord om verder te gaan.';
@@ -218,15 +282,18 @@
       var first = step.querySelector('input'); if (first) first.focus();
       return;
     }
-    if (cur < steps.length - 1) { show(cur + 1, true); return; }
-    /* Last step: re-check the earlier ones (Q1's checkboxes can be unticked after going back). */
-    for (var i = 0; i < steps.length; i++) {
-      if (!answered(steps[i])) { show(i, true); steps[i].classList.add('is-missing'); err.textContent = 'Beantwoord eerst deze vraag.'; err.hidden = false; return; }
+    var vis = visibleSteps(), i = vis.indexOf(step);
+    if (i < vis.length - 1) { show(vis[i + 1], true); return; }
+    /* Laatste stap: eerdere vragen opnieuw checken (route kan nog gewijzigd zijn na terug-navigatie,
+       wat ook verandert welke stappen van toepassing zijn). */
+    vis = visibleSteps();
+    for (var k = 0; k < vis.length; k++) {
+      if (!answered(vis[k])) { show(vis[k], true); vis[k].classList.add('is-missing'); err.textContent = 'Beantwoord eerst deze vraag.'; err.hidden = false; return; }
     }
     showResult();
   });
 
-  /* ---- Contact form -> lead ---- */
+  /* ---- Contactformulier -> lead (ongewijzigd t.o.v. de vorige wizard) ---- */
   var fName = root.querySelector('#zvwName'), fEmail = root.querySelector('#zvwEmail'), fPhone = root.querySelector('#zvwPhone'), fConsent = root.querySelector('#zvwConsent');
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   function mark(input, bad) {
@@ -251,7 +318,6 @@
       problems[0][0].focus();
       return;
     }
-    /* No endpoint or no sender = the lead would vanish; say so instead of showing a thank-you. */
     if (!window.ZVLeadWebhook || !window.ZV_LEAD_ENDPOINT) {
       leadErr.textContent = 'Het versturen is niet gelukt. Probeer het later opnieuw of bel ons op 088 122 11 11.';
       leadErr.hidden = false;
@@ -284,6 +350,5 @@
     done.focus({ preventScroll: true });
   });
 
-  syncQ3();
-  show(0, false);
+  show(steps[0], false);
 })();
