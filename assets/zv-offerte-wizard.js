@@ -1,9 +1,9 @@
 /* Zo Veilig offertewizard (/pages/zelf-samenstellen, 2026-12-23): Mijn Thuis (route A) en Langer Thuis
    (route B) achter één startvraag. Vragen en rekenregels: Levi's twee beslisbomen.
 
-   Stap 0 vraagt het e-mailadres; dat en de antwoorden blijven in de browser tot de uitkomst. Pas daar gaat
-   er iets weg: "Wij nemen contact met u op" = één lead met e-mail en antwoorden (sendLead), "Ook meteen
-   kopen" = Cart API en /cart, met de antwoorden als cart-attribuut. Groot project, sensoren zonder alarm of
+   Stap 0 vraagt e-mailadres en telefoonnummer; die en de antwoorden blijven in de browser tot de uitkomst.
+   Pas daar gaat er iets weg: "Wij nemen contact met u op" = één lead naar Odoo met de gegevens en alle
+   antwoorden (sendLead), "Ook meteen kopen" = Cart API en /cart, met de antwoorden als cart-attribuut. Groot project, sensoren zonder alarm of
    een product dat niet online te bestellen is: /pages/contact, vooringevuld.
    Uitleg, aannames en open punten: docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md.
 
@@ -29,16 +29,19 @@
   //    de gegevens die Shopify op elke pagina aan de web pixels (Meta, Google) aanbiedt (gemeten 2026-12-23).
   var INTERNAL_ATTR = '_offerte_intern';
   var ANSWERS_ATTR = '__offerte_antwoorden';
-  // Vragen die niet in het cart-attribuut mogen (data-name). L3 gaat over gezondheid: ['l3'] laat die weg.
-  // TODO(Thijs): beslissen vóór livegang. De lead en het contactformulier bevatten altijd alle antwoorden.
-  var CART_OMIT = [];
+  // Vragen die niet in het cart-attribuut mogen (data-name). L3 gaat over gezondheid (besluit Thijs,
+  // 2026-12-23). De lead en het contactformulier bevatten wel alle antwoorden.
+  var CART_OMIT = ['l3'];
   var INTERNAL_CLIMAX = 'climax voorleggen';        // L1 = voor mijzelf
   var INTERNAL_SUITABLE = 'geschiktheid bespreken'; // L2 = woont niet alleen
 
-  // capture-lead weigert een lead zonder naam en telefoon (400); de wizard vraagt die niet. Eerlijke
-  // invulling dus, geen verzonnen gegevens. Odoo krijgt geen telefoonveld.
-  var NO_NAME = 'Naam niet gevraagd (offertewizard)', NO_PHONE = 'Niet gevraagd';
+  // TODO(Robi): Odoo moet deze twee lead_types kennen (tot 2026-12-23 stuurde de wizard contact_page).
+  var LEAD_TYPE = { 'mijn-thuis': 'offertewizard-mijnthuis', 'langer-thuis': 'offertewizard-langerthuis' };
   var EMAIL_KEY = 'zvOfferteEmail', EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  // Telefoon: lichte controle. Cijfers, spaties, een + vooraan en - ( ) . / als scheiding, met 9 t/m 15 cijfers
+  // (9 = Belgisch vast nummer, 10 = Nederlands, 15 = internationaal maximum).
+  var PHONE_KEY = 'zvOfferteTelefoon', PHONE_RE = /^\+?[\d\s().\/-]+$/;
+  function phoneOk(val) { var d = val.replace(/\D/g, '').length; return PHONE_RE.test(val) && d >= 9 && d <= 15; }
 
   var BRON = 'Offertewizard';             // regel-eigenschap op het pakket, zoals elke andere add-flow
   var MARK = '_bron', MARK_VALUE = 'offertewizard'; // op losse producten (die hebben geen pakketgegevens)
@@ -63,7 +66,7 @@
   var nav = $('zvwNav'), back = $('zvwBack'), next = $('zvwNext'), stepNotes = $('zvwStepNotes');
   var result = $('zvwResult'), modeEl = $('zvwMode'), itemsEl = $('zvwItems'), priceEl = $('zvwPrice');
   var notesEl = $('zvwNotes'), leadEl = $('zvwLead'), cartErr = $('zvwCartErr'), cartBtn = $('zvwCart'), edit = $('zvwEdit');
-  var mailStep = $('zvwMailStep'), mailInput = $('zvwMail'), mailErr = $('zvwMailErr');
+  var mailStep = $('zvwMailStep'), mailInput = $('zvwMail'), mailErr = $('zvwMailErr'), telInput = $('zvwTel'), telErr = $('zvwTelErr');
   var askEl = $('zvwAsk'), askForm = $('zvwAskForm'), askOk = $('zvwAskOk'), askErr = $('zvwAskErr'), consent = $('zvwConsent');
   var sendBtn = $('zvwSend'), buyBtn = $('zvwBuy'), buyEl = $('zvwBuyPanel');
   var steps = Array.prototype.slice.call(form.querySelectorAll('.zvw-step'));
@@ -192,28 +195,44 @@
     root.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
   }
 
-  /* ---- Stap 0: e-mailadres (alleen in deze browser bewaard) ---- */
-  var email = '', mailFromResult = false;
-  try { email = window.sessionStorage.getItem(EMAIL_KEY) || ''; } catch (x) { /* dan alleen in het geheugen */ }
+  /* ---- Stap 0: e-mailadres en telefoonnummer (alleen in deze browser bewaard) ---- */
+  var email = '', phone = '', mailFromResult = false;
+  try {
+    email = window.sessionStorage.getItem(EMAIL_KEY) || '';
+    phone = window.sessionStorage.getItem(PHONE_KEY) || '';
+  } catch (x) { /* dan alleen in het geheugen */ }
   mailInput.value = email;
+  telInput.value = phone;
+  function mark(input, errEl, ok) {
+    errEl.hidden = ok;
+    if (ok) input.removeAttribute('aria-invalid'); else input.setAttribute('aria-invalid', 'true');
+    return ok;
+  }
   function showMail(moveFocus) {
-    form.hidden = result.hidden = count.hidden = mailErr.hidden = true;
-    mailInput.removeAttribute('aria-invalid');
+    form.hidden = result.hidden = count.hidden = true;
+    mark(mailInput, mailErr, true);
+    mark(telInput, telErr, true);
     mailStep.hidden = false;
     bar.style.width = '4%';
     if (moveFocus) { $('zvwMailH').focus({ preventScroll: true }); toTop(); }
   }
   function mailDone() {
-    var val = mailInput.value.trim(), ok = EMAIL_RE.test(val);
-    mailErr.hidden = ok;
-    if (!ok) { mailInput.setAttribute('aria-invalid', 'true'); mailInput.focus(); return; }
-    email = val;
-    try { window.sessionStorage.setItem(EMAIL_KEY, email); } catch (x) { /* blijft in het geheugen */ }
+    var mail = mailInput.value.trim(), tel = telInput.value.trim();
+    var mailGood = mark(mailInput, mailErr, EMAIL_RE.test(mail)), telGood = mark(telInput, telErr, phoneOk(tel));
+    if (!mailGood || !telGood) { (mailGood ? telInput : mailInput).focus(); return; }
+    email = mail;
+    phone = tel;
+    try {
+      window.sessionStorage.setItem(EMAIL_KEY, email);
+      window.sessionStorage.setItem(PHONE_KEY, phone);
+    } catch (x) { /* blijft in het geheugen */ }
     if (mailFromResult) { mailFromResult = false; showResult(); } else show(gateStep, true);
   }
   $('zvwMailNext').addEventListener('click', mailDone);
-  mailInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); mailDone(); } });
-  mailInput.addEventListener('input', function () { mailErr.hidden = true; mailInput.removeAttribute('aria-invalid'); });
+  [[mailInput, mailErr], [telInput, telErr]].forEach(function (f) {
+    f[0].addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); mailDone(); } });
+    f[0].addEventListener('input', function () { mark(f[0], f[1], true); });
+  });
 
   form.addEventListener('click', function (e) {
     var card = e.target.closest('[data-zvw-gate]');
@@ -426,7 +445,7 @@
     return checked(step.getAttribute('data-name')).map(function (i) { return i.nextElementSibling.textContent.trim(); }).join('; ') || 'Geen';
   }
   /* Alle zichtbare vragen met het gekozen antwoord, en de samenstelling. extra = regels voor deze bestemming.
-     Zonder e-mailadres: dat heeft de lead en de order in een eigen veld. */
+     Zonder e-mailadres en telefoonnummer: die hebben de lead en de order in een eigen veld. */
   function report(extra, omit) {
     var out = ['Offertewizard ' + SOLUTION[current.gate], '', 'Antwoorden:'];
     visibleSteps().forEach(function (s) {
@@ -442,54 +461,41 @@
   function subject() { return current.gate.replace('-', '_'); }   // onderwerpcodes van het contactformulier
 
   /* ---- "Wij nemen contact met u op": één lead, pas na deze klik ---- */
-  var sentKey = '', odooKey = '';   // e-mail + tekst van wat er al verstuurd is; andere antwoorden = opnieuw versturen kan
+  var sentKey = '';   // gegevens + tekst van wat er al verstuurd is; andere antwoorden = opnieuw versturen kan
   function leadText() { return report(current.internal.length ? ['Intern: ' + current.internal.join('; ') + '.'] : []); }
-  function leadKey() { return email + '\n' + leadText(); }
+  function leadKey() { return [email, phone, leadText()].join('\n'); }
   function paintAsk() {
     var sent = sentKey === leadKey();
-    askOk.textContent = sent ? 'Bedankt, wij hebben uw antwoorden ontvangen. Onze klantenservice neemt contact met u op via het e-mailadres dat u heeft ingevuld.' : '';
+    askOk.textContent = sent ? 'Bedankt, uw antwoorden zijn verstuurd. Onze klantenservice neemt contact met u op.' : '';
     askOk.hidden = !sent;
     askForm.hidden = sendBtn.hidden = sent;
     askErr.hidden = true;
   }
   function askError(text) { askErr.textContent = text; askErr.hidden = false; }
-  function sending(on) {
-    sendBtn.disabled = edit.disabled = $('zvwAskEdit').disabled = consent.disabled = on;
-    sendBtn.setAttribute('aria-busy', on ? 'true' : 'false');
-    sendBtn.textContent = on ? 'Even geduld…' : 'Wij nemen contact met u op';
-  }
-  /* Zelfde dubbele route als het contactformulier: capture-lead (Supabase) stuurt zelf niets naar Odoo, dus
-     de Odoo-webhook krijgt de lead apart. lead_type is het bestaande contact_page: een nieuw type kent Odoo niet. */
-  function sendOdoo(text) {
-    try {
-      window.ZVLeadWebhook.send(window.ZVMeasurement.buildCallbackLead({
-        lead_type: 'contact_page', cta_location: 'offertewizard', name: NO_NAME, email: email,
-        contact_subject: subject(), message: text, consent: true
-      }), 'contact_page');
-    } catch (e) { /* capture-lead hieronder gaat door */ }
-  }
+  /* Alleen de Odoo-webhook, zoals Vista, camera-hardware en de checklist. send() meldt niets terug (no-cors):
+     een mislukte verzending zien wij hier dus niet, alleen dat er helemaal niets weg kan. */
   function sendLead() {
+    if (sentKey === leadKey()) return;   // nooit twee keer dezelfde lead
     if (!consent.checked) { askError(askErr.getAttribute('data-consent-error')); consent.focus(); return; }
-    var text = leadText(), key = leadKey(), auth = root.getAttribute('data-lead-key');
-    askErr.hidden = true;
-    sending(true);
-    if (odooKey !== key) { odooKey = key; sendOdoo(text); }
-    window.fetch(root.getAttribute('data-lead-endpoint'), {
-      method: 'POST', keepalive: true,
-      headers: { 'Content-Type': 'application/json', 'apikey': auth, 'Authorization': 'Bearer ' + auth },
-      body: JSON.stringify({ Naam: NO_NAME, Telefoon: NO_PHONE, email: email, Onderwerp: subject(), Voorkeurstijd: 'any', body: text, Bron: BRON, consent: true })
-    }).catch(function () {
-      odooKey = '';   // geen verbinding: dan kwam de Odoo-lead ook niet aan, dus bij een nieuwe poging allebei
-      return null;
-    }).then(function (r) {
-      return r && r.ok ? r.json().catch(function () { return null; }) : null;
-    }).then(function (json) {
-      sending(false);
-      if (!json || !json.ok) { askError('Versturen is niet gelukt. Probeer het opnieuw, of bel ons op 088 122 11 11.'); return; }
-      sentKey = key;
+    if (!window.ZVLeadWebhook || !window.ZVMeasurement || !window.ZV_LEAD_ENDPOINT || navigator.onLine === false) {
+      askError('Versturen is niet gelukt. Probeer het opnieuw, of bel ons op 088 122 11 11.');
+      return;
+    }
+    window.ZVLeadWebhook.send(window.ZVMeasurement.buildCallbackLead({
+      lead_type: LEAD_TYPE[gate], cta_location: 'offertewizard', email: email, phone: phone,
+      contact_subject: subject(), message: leadText(), consent: true
+    }), 'offertewizard');
+    sentKey = leadKey();
+    // Even wachten met wisselen: anders schuift de pagina onder de muis door en valt de tweede klik van een
+    // dubbelklik op "Antwoorden wijzigen".
+    sendBtn.disabled = true;
+    sendBtn.textContent = 'Even geduld…';
+    setTimeout(function () {
+      sendBtn.disabled = false;
+      sendBtn.textContent = 'Wij nemen contact met u op';
       paintAsk();
       askOk.focus({ preventScroll: true });
-    });
+    }, 600);
   }
   sendBtn.addEventListener('click', sendLead);
   consent.addEventListener('change', function () { askErr.hidden = true; });
@@ -505,13 +511,13 @@
     leadEl.hidden = false;
     cartBtn.hidden = true;
   }
-  /* Er gaat hier niets weg: het contactformulier staat straks klaar met e-mail en antwoorden, en de klant
+  /* Er gaat hier niets weg: het contactformulier staat straks klaar met e-mail, telefoon en antwoorden, en de klant
      leest, bewerkt en verstuurt dat zelf (één lead). Daarom zonder de interne notities. */
   $('zvwContact').addEventListener('click', function (e) {
     var url = root.getAttribute('data-contact-url');
     var extra = (buyEl.hidden ? [] : [modeLine()]).concat('Reden voor contact: ' + leadReason + '.');
     try {
-      window.sessionStorage.setItem('zvOfferteLead', JSON.stringify({ summary: report(extra), subject: subject(), email: email }));
+      window.sessionStorage.setItem('zvOfferteLead', JSON.stringify({ summary: report(extra), subject: subject(), email: email, phone: phone }));
       url += '?bron=offertewizard';
     } catch (x) { /* zonder sessionStorage: het gewone, lege formulier */ }
     e.preventDefault();

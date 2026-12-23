@@ -275,15 +275,16 @@ Since 2026-12-23 one wizard with a gate question: Mijn Thuis (alarm/camera decis
 `layout/checklist.liquid`. Full rules, assumptions and open points:
 `docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md`.
 
-- **Step 0 asks for the e-mail address and nothing is sent until the result screen.** There, "Wij nemen contact
-  met u op" sends one lead (Odoo webhook + `capture-lead`, consent checkbox required) with every question and
-  answer; "Ook meteen kopen" opens the Huren/Kopen + cart flow, which sends no lead. `capture-lead` rejects a lead
-  without name and phone, so the wizard sends honest placeholders ("Naam niet gevraagd (offertewizard)").
-- **Never render the customer's e-mail address as page text**: the Meta pixel posts surrounding page text on a
+- **Step 0 asks for e-mail and phone (both required) and nothing is sent until the result screen.** There, "Wij
+  nemen contact met u op" sends one lead (consent checkbox required) with every question and answer; "Ook meteen
+  kopen" opens the Huren/Kopen + cart flow, which sends no lead. **Odoo webhook only** (`ZVLeadWebhook`), no
+  `capture-lead`: `lead_type` `offertewizard-mijnthuis` / `offertewizard-langerthuis`, no `name` (never asked). Odoo
+  knowing those types is unverified, and with no Supabase copy a rejected lead is lost without a trace.
+- **Never render the customer's e-mail address or phone number as page text**: the Meta pixel posts surrounding page text on a
   click (measured 2026-12-23 on a test theme, requests intercepted; never live). Inside an `<input>` it doesn't.
 - The cart flow goes to `/cart` → Overzicht, never past it. Only a big project
   (> 4 video products or > 10 magneetcontacten), a product that isn't sellable online, or sensors without
-  an alarm go to `/pages/contact?bron=offertewizard`, prefilled from sessionStorage (e-mail + all answers).
+  an alarm go to `/pages/contact?bron=offertewizard`, prefilled from sessionStorage (e-mail, phone, all answers).
 - **Products live in `wizardComponents` in pricing.config.json** (handle + SKU, no price); the wizard
   resolves each through `/products/<handle>.js`, never `all_products`, and names no handle or SKU itself
   (`check_pricing.py` §18). Rented components sync at units x `pkg_qty`, group under Huren and count in
@@ -295,8 +296,8 @@ Since 2026-12-23 one wizard with a gate question: Mijn Thuis (alarm/camera decis
   `_bron: offertewizard` (Oplossingen's `addonTargets()` keeps a camera-only 750 line because of it).
 - Cart attributes: `_offerte_intern` (short internal notes; readable in `/cart.js`, keep it neutral) and
   `__offerte_antwoorden` (all answers). **`__` hides an attribute from `/cart.js` and Liquid, not from web pixels**:
-  Shopify puts every cart attribute in the pixel bootstrap on every page. Whether L3 (health) belongs in it is
-  Thijs's call: `CART_OMIT` in the JS. Neither attribute's arrival in Odoo is verified.
+  Shopify puts every cart attribute in the pixel bootstrap on every page. So L3 (health) stays out of it
+  (`CART_OMIT`, Thijs 2026-12-23); the lead keeps it. Neither attribute's arrival in Odoo is verified.
 - The page is live (since 2026-12-23); merging to `main` deploys changes to it immediately.
 
 ## Pricing pipeline
