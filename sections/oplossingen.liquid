@@ -2017,6 +2017,9 @@ body.zv-drawer-open { position: fixed; left: 0; right: 0; width: 100%; overflow:
   var ADDON_RIDERS = (page.dataset.addonRiders || '').split('|').map(function (s) { return s.split(':'); })
     .filter(function (p) { return p[0] && p[1]; }).map(function (p) { return { lead: p[0], rider: p[1] }; });
   function isRiderLine(it) { return ADDON_RIDERS.some(function (r) { return String(it.variant_id) === r.rider; }); }
+  function isWizardAddon(it) {
+    return (it.properties || {})['_bron'] === 'offertewizard' && Object.keys(ADDON_VARIANT_IDS).some(function (n) { return String(ADDON_VARIANT_IDS[n]) === String(it.variant_id); });
+  }
   function isAddonLine(it) {
     for (var name in ADDON_VARIANT_IDS) {
       if (ADDON_VARIANT_IDS[name] && String(it.variant_id) === String(ADDON_VARIANT_IDS[name])) return true;
@@ -2041,10 +2044,14 @@ body.zv-drawer-open { position: fixed; left: 0; right: 0; width: 100%; overflow:
   // discounted rate, although only a Koop line brings it.
   // No PKG_QTY (pricing config missing) falls back to 1. Beschermd and Protect share OHC012:
   // one line, either or both wanting it.
+  // 2026-12-23: a Videodeurbel the offertewizard added without a package (a camera-only composition,
+  // property _bron) has no package line recording it, so its own line is what asks for it. Without
+  // this, any add on this page removed it.
   function addonTargets(items) {
     var targets = {};
     (items || []).forEach(function (it) {
       var p = it.properties || {};
+      if (isWizardAddon(it)) targets[String(it.variant_id)] = Math.max(targets[String(it.variant_id)] || 0, it.quantity);
       (p['Uitbreidingen'] || '').split(',').forEach(function (n) {
         n = n.trim();
         if (n === ONTZORG_NAME) {
@@ -2268,6 +2275,18 @@ body.zv-drawer-open { position: fixed; left: 0; right: 0; width: 100%; overflow:
     if (cvid) cardsByVariant[cvid] = c;
   });
 
+  // 'huur' / 'koop' for a product in pricing.config.json's wizardComponents, else null.
+  var COMPONENT_KIND = (function () {
+    var kinds = {};
+    try {
+      (JSON.parse(document.getElementById('zv-pricing-config').textContent).wizardComponents || []).forEach(function (c) {
+        ['huur', 'koop'].forEach(function (m) { if (c[m]) kinds[c[m].handle] = m; });
+      });
+    } catch (e) { /* no config island: rows as before */ }
+    return kinds;
+  })();
+  function componentKind(handle) { return Object.prototype.hasOwnProperty.call(COMPONENT_KIND, handle) ? COMPONENT_KIND[handle] : null; }
+
   function cartRowHtml(it) {
     var p = it.properties || {};
     // Full label = "Oplossing · Pakket" (e.g. "Langer Thuis · Zeker"): the config name from that
@@ -2285,6 +2304,11 @@ body.zv-drawer-open { position: fixed; left: 0; right: 0; width: 100%; overflow:
     // charge like an installation line: its real line price with "eenmalig", never "/mnd", and
     // no Woning control. It keeps its add-on options (found through the SKU property).
     var isKoop = p['Afname'] === 'Kopen';
+    // Offertewizard components (2026-12-23): loose hardware next to a package. Rented ones hold
+    // units x PKG_QTY prepaid months, so their "/mnd" is unit price x units; bought ones are one-off.
+    var component = componentKind(it.handle);
+    var units = component === 'huur' ? it.quantity / (PKG_QTY || 1) : it.quantity;
+    if (component && units > 1) full += ' × ' + units;
     // Woning only on a package line in WONING.appliesTo (NAMI since 2026-09-25, Climax since
     // 2026-10-27) whose card offers it, never on an installation line or anything else: no
     // reader counts Woning there. A legacy value reads as 1 floor.
@@ -2293,12 +2317,13 @@ body.zv-drawer-open { position: fixed; left: 0; right: 0; width: 100%; overflow:
     // A package line holds the 3 prepaid months (quantity 3); its "/mnd" figure is the
     // line's UNIT price before the discount — the plain monthly rate — never unit x 3, plus
     // the chosen Woning option (billed with it from month 4, never charged today).
-    var shown = (isActivation || isKoop) ? it.final_line_price : ((it.original_price != null ? it.original_price : it.price) + woningCents(woningLevel));
+    var once = isActivation || isKoop || component === 'koop';
+    var shown = once ? it.final_line_price : ((it.original_price != null ? it.original_price : it.price) * (component ? units : 1) + woningCents(woningLevel));
     return '<li class="addcart__item">' +
       '<div class="addcart__item-head"><div class="addcart__info">' +
         '<span class="addcart__name">' + full + '</span>' +
       '</div><div class="addcart__pricewrap">' +
-        '<span class="addcart__price">' + money(shown) + (isActivation ? '' : isKoop ? '<span class="per"> eenmalig</span>' : '<span class="per">/mnd</span>') + '</span>' +
+        '<span class="addcart__price">' + money(shown) + (isActivation ? '' : once ? '<span class="per"> eenmalig</span>' : '<span class="per">/mnd</span>') + '</span>' +
         '<button type="button" class="addcart__rm" data-cart-remove="' + esc(it.key) + '" aria-label="Verwijder ' + esc(pkg) + '">×</button>' +
       '</div></div>' +
       (isActivation ? '' :
@@ -2401,7 +2426,7 @@ body.zv-drawer-open { position: fixed; left: 0; right: 0; width: 100%; overflow:
     // price and lets it be unchecked right there, which is the only way to remove it — a
     // separate remove button on the add-on's own row would just bounce it back on the next
     // syncAddonLines() call, since the package line's Uitbreidingen property still wants it.
-    var items = ((cart && cart.items) || []).filter(function (it) { return !isWoningLine(it) && !isAddonLine(it); });
+    var items = ((cart && cart.items) || []).filter(function (it) { return !isWoningLine(it) && (!isAddonLine(it) || isWizardAddon(it)); });
     // A rider line (the camera subscription of a bought Videodeurbel) is the one add-on line that
     // still gets a row (2026-10-30): no checkbox of its own shows it, so without one it was invisible
     // here. Informational only, after the package rows, with no remove control: it goes when the

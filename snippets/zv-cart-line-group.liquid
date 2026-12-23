@@ -6,8 +6,9 @@
   The group is the line's OWN billing cadence, never the flow or toggle that added it (a bought
   Videodeurbel pulls in a monthly camera subscription that is still Huren).
   Huren = recurs monthly (prepaid for the first months today): a rented package (product type),
-  Woning, Ontzorgpakket, the camera rider, the two Huren add-ons. Each is recognised by its own
-  product (type / the variant-id lists), never by name, SKU text or a quantity guess (a Woning
+  Woning, Ontzorgpakket, the camera rider, the two Huren add-ons, the offertewizard's rented
+  components (2026-12-23). Each is recognised by its own product (type / the variant-id lists / for
+  the components the generated handle list), never by name, SKU text or a quantity guess (a Woning
   line is pkg_qty x its floors, the others pkg_qty).
   Kopen = one-off, quantity 1, never recurs: a bought package (Afname: Kopen, see zv-koop-fk), the
   Koop hardware, the installation lines and, as the default, any plain purchase. The Afname test
@@ -21,15 +22,20 @@
     rider_ids                  - zv_rider_variant_id_list
     addon_videodeurbel_id      - zv_addon_videodeurbel_variant_id (Huren Videodeurbel)
     addon_afstandsbediening_id - zv_addon_afstandsbediening_variant_id (Huren Afstandsbediening)
+    component_huur_handles     - zv_component_huur_handles (rented hardware the offertewizard adds)
 {%- endcomment -%}
 {%- liquid
   assign zg_vid = item.variant_id | append: ''
+  assign zg_component = '|' | append: component_huur_handles | append: '|'
+  assign zg_handle = '|' | append: item.product.handle | append: '|'
   assign zg_group = 'kopen'
   if item.properties['Afname'] == 'Kopen'
     assign zg_group = 'kopen'
   elsif woning_ids contains zg_vid or ontzorg_ids contains zg_vid or rider_ids contains zg_vid
     assign zg_group = 'huren'
   elsif item.variant_id == addon_videodeurbel_id or item.variant_id == addon_afstandsbediening_id
+    assign zg_group = 'huren'
+  elsif component_huur_handles != blank and zg_component contains zg_handle
     assign zg_group = 'huren'
   elsif item.product.type == sub_type or item.product.tags contains sub_tag
     assign zg_group = 'huren'

@@ -268,6 +268,29 @@ its own package cards and links here via `zv-route` key `vergelijk-pakketten`.
 - See **Product data** below for the confirmed `finder_key` → product mapping this uses and for
   how the cart/Overzicht page now correctly recognizes these packages as subscriptions.
 
+## Offertewizard (/pages/zelf-samenstellen)
+
+Since 2026-12-23 one wizard with a gate question: Mijn Thuis (alarm/camera decision tree) or Langer Thuis
+(Inzicht/Zeker decision tree). `sections/zelf-samenstellen-wizard.liquid` + `assets/zv-offerte-wizard.js`,
+`layout/checklist.liquid`. Full rules, assumptions and open points:
+`docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md`.
+
+- The result goes straight into the cart (then `/cart` → Overzicht, never past it). Only a big project
+  (> 4 video products or > 10 magneetcontacten), a product that isn't sellable online, or sensors without
+  an alarm go to `/pages/contact?bron=offertewizard`, prefilled from sessionStorage.
+- **Products live in `wizardComponents` in pricing.config.json** (handle + SKU, no price); the wizard
+  resolves each through `/products/<handle>.js`, never `all_products`, and names no handle or SKU itself
+  (`check_pricing.py` §18). Rented components sync at units x `pkg_qty`, group under Huren and count in
+  "Daarna" through `zv_component_huur_handles`; bought ones are units x 1.
+- Rented components other than H750 are NOT in the "Eerste 3 maanden" discount (Admin API, 2026-12-23), so
+  they prepay 3 months at full price.
+- The wizard writes absolute quantities and applies the cart guard's own rules (CL003, Woning, riders), so
+  a second run replaces the first. Package lines carry `Bron: Offertewizard`, loose components
+  `_bron: offertewizard` (Oplossingen's `addonTargets()` keeps a camera-only 750 line because of it).
+- Internal notes go in the cart attribute `_offerte_intern`. No theme file renders it, but it IS in `/cart.js` and in
+  the page source (Shopify's pixel bootstrap): keep it neutral, never health answers.
+- The page is published: merging this to `main` puts the wizard live.
+
 ## Pricing pipeline
 
 `pricing/pricing.config.json` is the single source of truth for activation fee, intro promo,
@@ -279,7 +302,7 @@ file carries an independent literal price or duration; CI runs both on every pus
 **HARD RULE (Thijs, 2026-09-23): never create products.** The only products sold on this site
 are the 5 packages and their installation products listed in `docs/prepay-qty3-2026-09-23.md`,
 plus the Woning lines N0008 and E001 (and K009.N / K009.C for a bought package), the add-ons in `addonNames` (H750, ADC-750, H0010, the
-Ontzorgpakket products) and A102B, all created in Shopify Admin, never from here.
+Ontzorgpakket products), A102B and the offertewizard's `wizardComponents` (2026-12-23), all created in Shopify Admin, never from here.
 Odoo's contract automation keys off these products, and every new Shopify product becomes a stub
 product in Odoo (the retired PROMO-* products left a `PROMO-ZEK` stub there). Never create
 products, and never modify products or the "Eerste 3 maanden" discount from this repo either. If

@@ -872,6 +872,43 @@ for needle in ("A102B", "camera-abonnement-videodeurbel-1200-clips"):
             and f.name not in GENERATED_THEME_FILES and needle in f.read_text(encoding="utf-8", errors="ignore")]
     check(not hits, f"no theme file hardcodes {needle}", f"found in {hits}")
 
+print("\n18. Offertewizard components: handle + SKU only, and /cart and Overzicht group them (2026-12-23)")
+# Which product each wizard answer adds. Read live via the Admin API on 2026-12-23; a product swap in
+# Admin/Odoo needs this table and pricing.config.json updated together.
+WIZARD_COMPONENTS = {
+    "magneetcontact": ("huur-magneetcontact-dc-23", "H0001", "koop-magneetcontact", "CL001"),
+    "pir": ("huur-pir-bewegingsdetector", "H0003", "koop-pir-bewegingsdetector", "CL002"),
+    "foto_pir": ("huur-huisdier-fotopir-bewegingsmelder", "H0004A", "koop-huisdier-fotopir-bewegingsmelder", "C00H01"),
+    "rookmelder": ("huur-rookmelder", "H0011", "koop-rookmelder", "CL005"),
+    "glasbreukmelder": ("huur-glasbreukmelder", "H002", None, None),
+    "videodeurbel_bedraad": ("huur-video-deurbel-750", "H750", "koop-video-deurbel-750", "ADC-750"),
+    "videodeurbel_accu": ("huur-video-deurbel-780-accu", "H780", "koop-video-deurbel-780", "ADC-780"),
+    "buitencamera_wifi": ("huur-buitencamera-wifi", "HV04A", "koop-730-buitencamera-met-spotlight", "ADC-730"),
+    "buitencamera_dome": ("huur-dome-camera", "H067", "koop-buitencamera-bedraad-dome-826", "ADC826"),
+    "buitencamera_floodlight": ("huur-729-wifi-camera-floodlight-mickey", "H729", "koop-729-wifi-camera-floodlight-mickey", "ADC-MM"),
+    "binnencamera": ("huur-binnencamera", "H515", "koop-binnencamera-516", "ADC-516"),
+}
+wiz = (cfg.get("wizardComponents") or {}).get("items", [])
+got_wiz = {c["id"]: (c["huur"]["handle"], c["huur"]["sku"], (c["koop"] or {}).get("handle"), (c["koop"] or {}).get("sku")) for c in wiz}
+check(got_wiz == WIZARD_COMPONENTS, "wizardComponents maps every answer to the pinned Huren/Kopen product", f"got {got_wiz}")
+check(gen.get("wizardComponents") == wiz, "the generated config carries the same components")
+# H750/ADC-750 are add-ons already grouped and counted by variant id: in the lists they would count twice.
+for mode, idx in (("huur", 0), ("koop", 2)):
+    want = [t[idx] for k, t in WIZARD_COMPONENTS.items() if t[idx] and k != "videodeurbel_bedraad"]
+    got = snippet_str(f"zv_component_{mode}_handles").split("|")
+    check(got == want, f"zv_component_{mode}_handles lists the {mode} components without the Videodeurbel 750", f"got {got}")
+crt = (ROOT / "sections" / "zv-cart.liquid").read_text(encoding="utf-8")
+for name, src in (("/cart", crt), ("Overzicht", ovz)):
+    check("component_huur_handles: zv_component_huur_handles" in src, f"{name} groups rented components under Huren")
+    check(re.search(r"or component_huur_list contains item_handle_key[^\n]*\n[^\n]*addon_month_cents", src) is not None,
+          f"{name} counts rented components in 'Daarna'")
+wiz_js = (ROOT / "assets" / "zv-offerte-wizard.js").read_text(encoding="utf-8")
+wiz_sec = (ROOT / "sections" / "zelf-samenstellen-wizard.liquid").read_text(encoding="utf-8")
+hits = sorted({s for t in WIZARD_COMPONENTS.values() for s in t if s and (s in wiz_js or s in wiz_sec)})
+check(not hits, "the wizard names no component handle or SKU itself", f"found {hits}")
+used = set(re.findall(r'name="extra" value="([a-z_]+)"', wiz_sec)) | set(re.findall(r'"value": "(buitencamera_[a-z]+)"', wiz_sec))
+check(used and used <= set(WIZARD_COMPONENTS), "every product answer in the wizard is a known component", f"unknown {sorted(used - set(WIZARD_COMPONENTS))}")
+
 print("\n" + "=" * 60)
 if failures:
     print(f"FAILED: {len(failures)} check(s)")

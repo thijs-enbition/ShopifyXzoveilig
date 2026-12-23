@@ -116,6 +116,7 @@
 .zv-contact .fld-consent .cn-consent span { font-size:13.5px; font-weight:600; color:var(--muted); line-height:1.5; }
 .zv-contact .fld--invalid.fld-consent .cn-consent span { color:#9a2b2b; }
 .zv-contact .fld-consent .cn-consent a { color:var(--indigo); font-weight:800; }
+.zv-contact #zv-contact-form { scroll-margin-top:150px; }
 .zv-contact .cn-submit { margin-top:22px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
 .zv-contact .cn-priv { font-size:12.5px; font-weight:600; color:var(--muted); max-width:34ch; line-height:1.45; }
 .zv-contact .cn-priv a { color:var(--indigo); font-weight:800; }
@@ -234,6 +235,23 @@
     consentInput
   ];
 
+  // Offertewizard (2026-12-23): a composition that can't go in the cart lands here. The wizard leaves a
+  // summary in sessionStorage; it goes in the message field, where the customer sees and can edit it.
+  var OFFERTE_KEY = 'zvOfferteLead';
+  if (/[?&]bron=offertewizard(&|$)/.test(window.location.search)) {
+    try {
+      var offerte = JSON.parse(window.sessionStorage.getItem(OFFERTE_KEY) || 'null');
+      var msgInput = document.getElementById('c-msg');
+      var subjectInput = document.getElementById('c-ond');
+      if (offerte && offerte.summary && !msgInput.value) {
+        msgInput.value = offerte.summary;
+        msgInput.rows = Math.min(offerte.summary.split('\n').length + 1, 14);
+        if (subjectInput.querySelector('option[value="' + offerte.subject + '"]')) subjectInput.value = offerte.subject;
+        form.elements.Bron.value = 'Offertewizard';
+      }
+    } catch (e) { /* no summary: the plain form */ }
+  }
+
   function clearInvalid() {
     requiredFields.forEach(function (input) {
       input.closest('.fld').classList.remove('fld--invalid');
@@ -273,7 +291,7 @@
         var tijd = payload.Voorkeurstijd || '';
         var rec = window.ZVMeasurement.buildCallbackLead({
           lead_type: 'contact_page',
-          cta_location: 'contact_page',
+          cta_location: payload.Bron === 'Offertewizard' ? 'offertewizard' : 'contact_page',
           name: payload.Naam || '',
           phone: payload.Telefoon || '',
           email: payload.email || '',
@@ -307,6 +325,7 @@
         if (result.httpOk && result.json && result.json.ok) {
           form.hidden = true;
           okEl.hidden = false;
+          try { window.sessionStorage.removeItem(OFFERTE_KEY); } catch (e) { /* nothing to clear */ }
         } else {
           errServerEl.hidden = false;
           if (submitBtn) submitBtn.disabled = false;

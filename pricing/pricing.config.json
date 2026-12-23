@@ -694,6 +694,77 @@
       "note": "Monthly service fee for a bought Protect (2026-11-02, Thijs). Real Shopify product K005.1, EUR 19,95/mnd (Climax rate), same treatment as Koop Inzicht (maand) above: rides with koop-protect/K005, PKG_QTY, in the 'Eerste 3 maanden' discount scope. See docs/koop-maandelijks-product-sync-2026-11-02.md."
     }
   ],
+  "wizardComponents": {
+    "note": "Hardware the offertewizard (/pages/zelf-samenstellen) can put in the cart next to a package (2026-12-23). Name-only like addonNames: handle + SKU, never a price; the wizard resolves each product live through /products/<handle>.js and checks the SKU and availability. koop null = rent only (Glasbreukmelder has no active Koop SKU). Rented components sync at promo.packageCartQuantity x units like H750/H0010 and count in 'Daarna' on /cart and Overzicht; bought ones are units x 1. Scope read via the Admin API on 2026-12-23: of these only H750 is in the 'Eerste 3 maanden' discount, so the others prepay 3 months at FULL price until Thijs adds them (same open billing question: unresolved.ODOO_ADDON_BILLING). CL002, C00H01 and CL005 were ACTIVE but not published to the Online Store and not sellable (DENY, 0 stock) that day, so a Kopen composition with one of them goes to the contact page instead of the cart until they are published. All products are created in Shopify Admin, never from this repo. See docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md.",
+    "items": [
+      {
+        "id": "magneetcontact",
+        "name": "Magneetcontact",
+        "huur": { "handle": "huur-magneetcontact-dc-23", "sku": "H0001" },
+        "koop": { "handle": "koop-magneetcontact", "sku": "CL001" }
+      },
+      {
+        "id": "pir",
+        "name": "PIR-bewegingsmelder",
+        "huur": { "handle": "huur-pir-bewegingsdetector", "sku": "H0003" },
+        "koop": { "handle": "koop-pir-bewegingsdetector", "sku": "CL002" }
+      },
+      {
+        "id": "foto_pir",
+        "name": "Fotobewegingsmelder",
+        "huur": { "handle": "huur-huisdier-fotopir-bewegingsmelder", "sku": "H0004A" },
+        "koop": { "handle": "koop-huisdier-fotopir-bewegingsmelder", "sku": "C00H01" }
+      },
+      {
+        "id": "rookmelder",
+        "name": "Rookmelder",
+        "huur": { "handle": "huur-rookmelder", "sku": "H0011" },
+        "koop": { "handle": "koop-rookmelder", "sku": "CL005" }
+      },
+      {
+        "id": "glasbreukmelder",
+        "name": "Glasbreukmelder",
+        "huur": { "handle": "huur-glasbreukmelder", "sku": "H002" },
+        "koop": null
+      },
+      {
+        "id": "videodeurbel_bedraad",
+        "name": "Videodeurbel",
+        "huur": { "handle": "huur-video-deurbel-750", "sku": "H750" },
+        "koop": { "handle": "koop-video-deurbel-750", "sku": "ADC-750" }
+      },
+      {
+        "id": "videodeurbel_accu",
+        "name": "Videodeurbel (accu)",
+        "huur": { "handle": "huur-video-deurbel-780-accu", "sku": "H780" },
+        "koop": { "handle": "koop-video-deurbel-780", "sku": "ADC-780" }
+      },
+      {
+        "id": "buitencamera_wifi",
+        "name": "Buitencamera",
+        "huur": { "handle": "huur-buitencamera-wifi", "sku": "HV04A" },
+        "koop": { "handle": "koop-730-buitencamera-met-spotlight", "sku": "ADC-730" }
+      },
+      {
+        "id": "buitencamera_dome",
+        "name": "Buitencamera (dome)",
+        "huur": { "handle": "huur-dome-camera", "sku": "H067" },
+        "koop": { "handle": "koop-buitencamera-bedraad-dome-826", "sku": "ADC826" }
+      },
+      {
+        "id": "buitencamera_floodlight",
+        "name": "Buitencamera met schijnwerper",
+        "huur": { "handle": "huur-729-wifi-camera-floodlight-mickey", "sku": "H729" },
+        "koop": { "handle": "koop-729-wifi-camera-floodlight-mickey", "sku": "ADC-MM" }
+      },
+      {
+        "id": "binnencamera",
+        "name": "Binnencamera",
+        "huur": { "handle": "huur-binnencamera", "sku": "H515" },
+        "koop": { "handle": "koop-binnencamera-516", "sku": "ADC-516" }
+      }
+    ]
+  },
   "bundles": [
     {
       "id": "camera-deurbel",

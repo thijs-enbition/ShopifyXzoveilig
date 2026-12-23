@@ -196,6 +196,31 @@ def build():
         if (a.get("koopProduct") or {}).get("handle"):
             install_names[a["koopProduct"]["handle"]] = a["name"]
 
+    # Offertewizard components (2026-12-23): hardware the wizard adds next to a package, by handle +
+    # SKU, never with a price. Names join the same handle -> name map. A handle that is already an
+    # add-on (H750 / ADC-750) keeps its addonNames name and stays out of the two component handle
+    # lists below: /cart and Overzicht already group and count those lines themselves.
+    addon_handles = {a["productHandle"] for a in cfg.get("addonNames", [])} | {
+        a["koopProduct"]["handle"] for a in cfg.get("addonNames", []) if a.get("koopProduct")}
+    wizard_components = []
+    seen_components = set()
+    for c in (cfg.get("wizardComponents") or {}).get("items", []):
+        if set(c) != {"id", "name", "huur", "koop"}:
+            raise SystemExit(f"wizardComponents {c.get('id')}: only id, name, huur and koop are allowed (no prices), got {sorted(c)}")
+        for mode in ("huur", "koop"):
+            prod = c[mode]
+            if prod is None:
+                if mode == "huur":
+                    raise SystemExit(f"wizardComponents {c['id']}: huur is required")
+                continue
+            if set(prod) != {"handle", "sku"} or prod["handle"] in seen_components:
+                raise SystemExit(f"wizardComponents {c['id']}: {mode} needs a unique handle and a sku, got {prod}")
+            seen_components.add(prod["handle"])
+            install_names.setdefault(prod["handle"], c["name"])
+        wizard_components.append(c)
+    component_huur_handles = [c["huur"]["handle"] for c in wizard_components if c["huur"]["handle"] not in addon_handles]
+    component_koop_handles = [c["koop"]["handle"] for c in wizard_components if c["koop"] and c["koop"]["handle"] not in addon_handles]
+
     # The single source of truth for package DISPLAY ORDER: each package's custom.finder_key,
     # in the order `lines[].packages[]` lists them in pricing.config.json. Any theme surface
     # that renders package cards from a Shopify collection (Oplossingen, the pakket-matcher,
@@ -351,6 +376,7 @@ def build():
         "ontzorg": ontzorg,
         # Add-ons that ride along with another add-on's Koop line (A102B with ADC-750).
         "addonRiders": riders,
+        "wizardComponents": wizard_components,
         "labels": cfg["labels"],
         # Display order for package cards (see package_order_fks above): the finder_key
         # values in pricing.config.json order. Theme surfaces must render in this order,
@@ -683,6 +709,11 @@ def build():
     lines.append("{%- assign zv_addon_rider_by_lead_oplossingen = '" + "|".join(
         f"{r['ridesWith']['handle']}:{r['productHandle']}" for r in riders
         if r["ridesWith"]["handle"] not in package_koop_handles) + "' -%}")
+    # Offertewizard components (2026-12-23): the product handles whose cart lines /cart and Overzicht
+    # treat as a monthly rental (Huren group, counted in "Daarna") or a one-time purchase. Matched on the
+    # line's own handle, so they cost no all_products lookup.
+    lines.append("{%- assign zv_component_huur_handles = '" + "|".join(component_huur_handles) + "' -%}")
+    lines.append("{%- assign zv_component_koop_handles = '" + "|".join(component_koop_handles) + "' -%}")
     SNIPPET.parent.mkdir(parents=True, exist_ok=True)
     SNIPPET.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

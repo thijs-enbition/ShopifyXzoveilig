@@ -1,45 +1,66 @@
 {%- comment -%}
-  Zo Veilig — offertebuilder op /pages/zelf-samenstellen (2026-12-11).
-  Vervangt volledig de eerdere package-matching wizard (2026-11-17 t/m 2026-12-01): geen pakketadvies,
-  geen Q2/Q3 "welk soort bescherming" meer. Bouwt nu precies de beslisboom uit Levi's doc
-  "Beslisboom offertebuilder" (10 dec 2026):
+  Zo Veilig: offertewizard op /pages/zelf-samenstellen (2026-12-23). Twee beslisbomen achter één
+  startvraag: "Mijn Thuis" (route A, Levi's "Beslisboom offertebuilder", 10 dec 2026) en "Langer Thuis"
+  (route B, Levi's "Beslisboom Langer Thuis - Nami", 22 dec 2026). Vervangt de beslisboom van 2026-12-11,
+  die alleen een lead per e-mail verstuurde: de uitkomst gaat nu via de Cart API rechtstreeks naar /cart.
+  Volledige uitleg, aannames en open punten: docs/offertewizard-mijnthuis-langerthuis-2026-12-23.md.
 
-  Q1 (route) → alarmtak A1-A5 (indien alarm of beide) → cameratak C1-C2 (indien camera of beide, na de
-  alarmtak bij "beide") → laatste vraag (vrij eigen producten toevoegen, optioneel, altijd gesteld).
-  A2b verschijnt alleen als A2 = 1 deur. A4 (vraag + aantal) alleen bij 2 of 3 woonlagen. C1b alleen als
-  C1 = ja. Exacte productaantallen per vraag staan in de "Productregels"-tabellen van het doc en zijn
-  hieronder 1-op-1 overgenomen in assets/zv-offerte-wizard.js (compute()); geverifieerd tegen de 3
-  voorbeeldoffertes in het doc.
+  Opbouw: elke vraag is een fieldset.zvw-step met data-name. assets/zv-offerte-wizard.js bepaalt welke
+  vragen gelden (applicable()), rekent de samenstelling uit (compute()), zoekt de producten live op en zet
+  ze in de winkelwagen. Producten, SKU's, pakketten en aantallen maanden komen uit pricing.config.json via
+  #zv-pricing-config (wizardComponents, packages, woning, addonRiders); er staat hier geen SKU of prijs.
 
-  Net als de vorige wizard: geen product wordt hier verkocht, geen winkelwagen, niets op de pagina zelf
-  getoond behalve de neutrale "advies is klaar"-melding. De volledige productlijst MET prijsindicatie
-  (nieuw t.o.v. de vorige wizard, op Thijs' verzoek 2026-12-11) gaat als description/message mee met de
-  lead naar Odoo (lead_type 'zelfsamenstellen', ongewijzigd endpoint/infra).
-
-  Prijzen: huidige Huur/Koop-catalogusprijzen. Centrale unit en Binnencamera hebben geen enkel actief of
-  gearchiveerd Shopify-product — die komen in de lead-tekst als "prijs n.t.b.". Codebedienpaneel,
-  Foto-PIR (koop) en Glasbreukmelder (koop) hebben alleen een prijs via een niet-actief/gearchiveerd
-  product — die worden wel getoond maar met "(prijs ter controle)" en tellen niet mee in de totalen.
-  Chime staat op €0,00 bij beide gearchiveerde chime-producten en wordt behandeld als inbegrepen bij de
-  videodeurbel. Zie assets/zv-offerte-wizard.js voor de volledige PRODUCTS-tabel — dit is nog geen
-  Shopify-productkoppeling, puur tekst + prijsindicatie voor de lead (zie projectnotities 2026-12-11).
+  TODO(Levi/Robi) vóór live bevestigen: het basispakket van de alarmtak. Levi's document noemt geen
+  pakket; aangenomen is Mijn Thuis Protect (instelling "mt_base_package" hieronder).
+  TODO(Levi/Robi) vóór live bevestigen: het type buitencamera bij de vraag "Hoeveel buitencamera's"
+  (instelling "buitencamera_default", aangenomen: de wifi-buitencamera).
 {%- endcomment -%}
+{%- # theme-check-disable DeprecatedTag -%}
+{%- include 'zv-pricing' -%}
+{%- # theme-check-enable DeprecatedTag -%}
+{%- liquid
+  assign counts = '0,1,2,3,4,5,6plus' | split: ','
+-%}
 
-<div class="zv-wiz" data-zv-wizard>
+<div class="zv-wiz" data-zv-wizard
+  data-base-fk="{{ section.settings.mt_base_package | default: 'guard' | escape }}"
+  data-base-contents="{{ section.settings.mt_base_contents | escape }}"
+  data-outdoor-camera="{{ section.settings.buitencamera_default | default: 'buitencamera_wifi' | escape }}"
+  data-cart-url="{{ routes.cart_url }}"
+  data-contact-url="{% render 'zv-route', key: 'contact' %}">
   <div class="wrap">
-    <div class="zvw-card" aria-labelledby="zvw-title">
+    <div class="zvw-card">
       <div class="zvw-head">
-        <h1 id="zvw-title">{{ section.settings.title | default: 'Stel uw beveiliging samen' | escape }}</h1>
-        <p>{{ section.settings.lead | default: 'Beantwoord een paar korte vragen en ontvang de aanbeveling voor uw woning per e-mail.' | escape }}</p>
-        <p class="zvw-trust" id="zvwTrust" data-template="Elke maand kiezen meer dan {n} Nederlandse huishoudens voor Zo Veilig." aria-hidden="true"></p>
+        <h1 id="zvw-title">{{ section.settings.title | default: 'Stel uw pakket samen' | escape }}</h1>
+        {%- if section.settings.lead != blank -%}<p>{{ section.settings.lead | escape }}</p>{%- endif -%}
+        {%- if section.settings.trust_text != blank -%}<p class="zvw-trust">{{ section.settings.trust_text | escape }}</p>{%- endif -%}
       </div>
 
+      <noscript><p class="zvw-sub">Voor deze vragenlijst is JavaScript nodig. U kunt ook direct <a href="{% render 'zv-route', key: 'contact' %}">contact met ons opnemen</a>.</p></noscript>
+
       <div class="zvw-progress" aria-hidden="true"><span class="zvw-bar" id="zvwBar"></span></div>
-      <p class="zvw-count" id="zvwCount" aria-live="polite">Vraag 1 van 5</p>
+      <p class="zvw-count" id="zvwCount" aria-live="polite" hidden></p>
 
-      <form id="zvwForm" class="zvw-qform" novalidate>
+      <form id="zvwForm" class="zvw-qform" autocomplete="off" novalidate>
 
-      <fieldset class="zvw-step" data-step="1" data-name="route">
+      <fieldset class="zvw-step" data-name="gate">
+        <legend tabindex="-1">Waar zoekt u een oplossing voor?</legend>
+        <div class="zvw-gate">
+          <button type="button" class="zvw-gate__card" data-zvw-gate="mijn-thuis">
+            <span class="zvw-gate__ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3l7.5 3v5.4c0 4.4-3 7.9-7.5 9.6-4.5-1.7-7.5-5.2-7.5-9.6V6L12 3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.8 12l2.3 2.3 4.2-4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span class="zvw-gate__t">Mijn Thuis</span>
+            <span class="zvw-gate__d">Inbraak- en camerabeveiliging voor uw woning</span>
+          </button>
+          <button type="button" class="zvw-gate__card" data-zvw-gate="langer-thuis">
+            <span class="zvw-gate__ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M3.5 11L12 4l8.5 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 9.8V20h13V9.8" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 17s-3.2-1.9-3.2-4.1A1.7 1.7 0 0 1 12 12a1.7 1.7 0 0 1 3.2.9C15.2 15.1 12 17 12 17z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
+            <span class="zvw-gate__t">Langer Thuis</span>
+            <span class="zvw-gate__d">Zorg voor uzelf of een naaste</span>
+          </button>
+        </div>
+      </fieldset>
+
+      {%- comment -%} ---- Route A: Mijn Thuis ---- {%- endcomment -%}
+      <fieldset class="zvw-step" data-name="route" hidden>
         <legend tabindex="-1">Waar bent u naar op zoek?</legend>
         <div class="zvw-opts zvw-opts--stack">
           <label class="zvw-opt"><input type="radio" name="route" value="alarm"><span>Een alarmsysteem</span></label>
@@ -48,7 +69,7 @@
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="2" data-name="a1" hidden>
+      <fieldset class="zvw-step" data-name="a1" hidden>
         <legend tabindex="-1">Hoeveel woonlagen heeft uw woning?</legend>
         <div class="zvw-opts">
           <label class="zvw-opt"><input type="radio" name="a1" value="1"><span>1 woonlaag</span></label>
@@ -57,21 +78,17 @@
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="3" data-name="a2" hidden>
+      <fieldset class="zvw-step" data-name="a2" hidden>
         <legend tabindex="-1">Hoeveel deuren op de begane grond leiden naar binnen?</legend>
-        <p class="zvw-fld__hint">Tel ook een deur van garage, berging of kelder mee als die naar binnen leidt. Openslaande tuindeuren tellen als één deur.</p>
+        <p class="zvw-hint">Tel ook een deur van garage, berging of kelder mee als die naar binnen leidt. Openslaande tuindeuren tellen als één deur.</p>
         <div class="zvw-opts">
-          <label class="zvw-opt"><input type="radio" name="a2" value="0" data-n="0"><span>0</span></label>
-          <label class="zvw-opt"><input type="radio" name="a2" value="1" data-n="1"><span>1</span></label>
-          <label class="zvw-opt"><input type="radio" name="a2" value="2" data-n="2"><span>2</span></label>
-          <label class="zvw-opt"><input type="radio" name="a2" value="3" data-n="3"><span>3</span></label>
-          <label class="zvw-opt"><input type="radio" name="a2" value="4" data-n="4"><span>4</span></label>
-          <label class="zvw-opt"><input type="radio" name="a2" value="5" data-n="5"><span>5</span></label>
-          <label class="zvw-opt"><input type="radio" name="a2" value="6plus" data-n="6"><span>6+</span></label>
+          {%- for c in counts -%}
+          <label class="zvw-opt"><input type="radio" name="a2" value="{{ c }}"><span>{{ c | replace: 'plus', '+' }}</span></label>
+          {%- endfor -%}
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="4" data-name="a2b" hidden>
+      <fieldset class="zvw-step" data-name="a2b" hidden>
         <legend tabindex="-1">Heeft uw woning een balkondeur?</legend>
         <div class="zvw-opts">
           <label class="zvw-opt"><input type="radio" name="a2b" value="ja"><span>Ja</span></label>
@@ -79,42 +96,35 @@
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="5" data-name="a3" hidden>
+      <fieldset class="zvw-step" data-name="a3" hidden>
         <legend tabindex="-1">Hoeveel ramen op de begane grond kunnen open?</legend>
-        <p class="zvw-fld__hint">Bij een gelijkvloerse woning telt u alleen ramen die van buitenaf bereikbaar zijn.</p>
+        <p class="zvw-hint">Bij een gelijkvloerse woning telt u alleen ramen die van buitenaf bereikbaar zijn.</p>
         <div class="zvw-opts">
-          <label class="zvw-opt"><input type="radio" name="a3" value="0" data-n="0"><span>0</span></label>
-          <label class="zvw-opt"><input type="radio" name="a3" value="1" data-n="1"><span>1</span></label>
-          <label class="zvw-opt"><input type="radio" name="a3" value="2" data-n="2"><span>2</span></label>
-          <label class="zvw-opt"><input type="radio" name="a3" value="3" data-n="3"><span>3</span></label>
-          <label class="zvw-opt"><input type="radio" name="a3" value="4" data-n="4"><span>4</span></label>
-          <label class="zvw-opt"><input type="radio" name="a3" value="5" data-n="5"><span>5</span></label>
-          <label class="zvw-opt"><input type="radio" name="a3" value="6plus" data-n="6"><span>6+</span></label>
+          {%- for c in counts -%}
+          <label class="zvw-opt"><input type="radio" name="a3" value="{{ c }}"><span>{{ c | replace: 'plus', '+' }}</span></label>
+          {%- endfor -%}
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="6" data-name="a4yes" hidden>
+      <fieldset class="zvw-step" data-name="a4yes" hidden>
         <legend tabindex="-1">Zitten er op de 1e etage ramen of deuren aan een plat dak, uitbouw of balkon?</legend>
-        <p class="zvw-fld__hint">Het gaat om plekken waar iemand op kan staan bij een raam of deur.</p>
+        <p class="zvw-hint">Het gaat om plekken waar iemand op kan staan bij een raam of deur.</p>
         <div class="zvw-opts">
           <label class="zvw-opt"><input type="radio" name="a4yes" value="ja"><span>Ja</span></label>
           <label class="zvw-opt"><input type="radio" name="a4yes" value="nee"><span>Nee</span></label>
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="7" data-name="a4count" hidden>
+      <fieldset class="zvw-step" data-name="a4count" hidden>
         <legend tabindex="-1">Hoeveel ramen of deuren zijn dat?</legend>
         <div class="zvw-opts">
-          <label class="zvw-opt"><input type="radio" name="a4count" value="1" data-n="1"><span>1</span></label>
-          <label class="zvw-opt"><input type="radio" name="a4count" value="2" data-n="2"><span>2</span></label>
-          <label class="zvw-opt"><input type="radio" name="a4count" value="3" data-n="3"><span>3</span></label>
-          <label class="zvw-opt"><input type="radio" name="a4count" value="4" data-n="4"><span>4</span></label>
-          <label class="zvw-opt"><input type="radio" name="a4count" value="5" data-n="5"><span>5</span></label>
-          <label class="zvw-opt"><input type="radio" name="a4count" value="6plus" data-n="6"><span>6+</span></label>
+          {%- for c in counts offset: 1 -%}
+          <label class="zvw-opt"><input type="radio" name="a4count" value="{{ c }}"><span>{{ c | replace: 'plus', '+' }}</span></label>
+          {%- endfor -%}
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="8" data-name="a5" hidden>
+      <fieldset class="zvw-step" data-name="a5" hidden>
         <legend tabindex="-1">Wilt u dat uw woning volledig beveiligd wordt tegen brand?</legend>
         <div class="zvw-opts">
           <label class="zvw-opt"><input type="radio" name="a5" value="ja"><span>Ja</span></label>
@@ -122,7 +132,7 @@
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="9" data-name="c1" hidden>
+      <fieldset class="zvw-step" data-name="c1" hidden>
         <legend tabindex="-1">Wilt u een videodeurbel bij de voordeur?</legend>
         <div class="zvw-opts">
           <label class="zvw-opt"><input type="radio" name="c1" value="ja"><span>Ja</span></label>
@@ -130,7 +140,7 @@
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="10" data-name="c1b" hidden>
+      <fieldset class="zvw-step" data-name="c1b" hidden>
         <legend tabindex="-1">Moet u uw huidige deurbel wel eens opladen, of werkt die op batterijen?</legend>
         <div class="zvw-opts zvw-opts--stack">
           <label class="zvw-opt"><input type="radio" name="c1b" value="bedraad"><span>Nee, hij hoeft nooit opgeladen te worden (bedraad)</span></label>
@@ -139,68 +149,100 @@
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="11" data-name="c2" hidden>
+      <fieldset class="zvw-step" data-name="c2" hidden>
         <legend tabindex="-1">Hoeveel buitencamera's wilt u?</legend>
-        <p class="zvw-fld__hint">Bijvoorbeeld voor de voorzijde, achterzijde of oprit. Kies 0 als u geen buitencamera wilt.</p>
+        <p class="zvw-hint">Bijvoorbeeld voor de voorzijde, achterzijde of oprit. Kies 0 als u geen buitencamera wilt.</p>
         <div class="zvw-opts">
-          <label class="zvw-opt"><input type="radio" name="c2" value="0" data-n="0"><span>0</span></label>
-          <label class="zvw-opt"><input type="radio" name="c2" value="1" data-n="1"><span>1</span></label>
-          <label class="zvw-opt"><input type="radio" name="c2" value="2" data-n="2"><span>2</span></label>
-          <label class="zvw-opt"><input type="radio" name="c2" value="3" data-n="3"><span>3</span></label>
-          <label class="zvw-opt"><input type="radio" name="c2" value="4" data-n="4"><span>4</span></label>
-          <label class="zvw-opt"><input type="radio" name="c2" value="5" data-n="5"><span>5</span></label>
-          <label class="zvw-opt"><input type="radio" name="c2" value="6plus" data-n="6"><span>6+</span></label>
+          {%- for c in counts -%}
+          <label class="zvw-opt"><input type="radio" name="c2" value="{{ c }}"><span>{{ c | replace: 'plus', '+' }}</span></label>
+          {%- endfor -%}
         </div>
       </fieldset>
 
-      <fieldset class="zvw-step" data-step="12" data-name="extra" data-optional="true" hidden>
-        <legend tabindex="-1">U kent uw woning zelf het best! Voeg hier componenten toe die u mist.<span class="zvw-sub">Optioneel — kies alles wat van toepassing is.</span></legend>
+      {%- comment -%} Values = wizardComponents ids in pricing.config.json. {%- endcomment -%}
+      <fieldset class="zvw-step" data-name="extra" data-optional hidden>
+        <legend tabindex="-1">U kent uw woning zelf het best! Voeg hier producten toe die u mist.<span class="zvw-sub">Optioneel: kies alles wat van toepassing is.</span></legend>
         <div class="zvw-opts">
           <label class="zvw-opt"><input type="checkbox" name="extra" value="binnencamera"><span>Binnencamera</span></label>
-          <label class="zvw-opt"><input type="checkbox" name="extra" value="pir_normaal"><span>PIR (bijv. 2e etage of zolder)</span></label>
-          <label class="zvw-opt"><input type="checkbox" name="extra" value="magneetcontact"><span>Magneetcontact</span></label>
+          <label class="zvw-opt"><input type="checkbox" name="extra" value="pir"><span>PIR-bewegingsmelder (bijv. 2e etage of zolder)</span></label>
+          <label class="zvw-opt"><input type="checkbox" name="extra" value="magneetcontact"><span>Magneetcontact (deur of raam)</span></label>
           <label class="zvw-opt"><input type="checkbox" name="extra" value="rookmelder"><span>Rookmelder</span></label>
-          <label class="zvw-opt"><input type="checkbox" name="extra" value="glasbreukmelder"><span>Glasbreukmelder</span></label>
+          <label class="zvw-opt"><input type="checkbox" name="extra" value="glasbreukmelder"><span>Glasbreukmelder (alleen te huur)</span></label>
+          <label class="zvw-opt"><input type="checkbox" name="extra" value="buitencamera_dome"><span>Buitencamera, dome</span></label>
+          <label class="zvw-opt"><input type="checkbox" name="extra" value="buitencamera_floodlight"><span>Buitencamera met schijnwerper</span></label>
         </div>
       </fieldset>
 
+      {%- comment -%} ---- Route B: Langer Thuis ---- {%- endcomment -%}
+      <fieldset class="zvw-step" data-name="l1" hidden>
+        <legend tabindex="-1">Voor wie zoekt u ondersteuning?</legend>
+        <div class="zvw-opts zvw-opts--stack">
+          <label class="zvw-opt"><input type="radio" name="l1" value="naaste"><span>Voor een naaste, bijvoorbeeld een ouder</span></label>
+          <label class="zvw-opt"><input type="radio" name="l1" value="mijzelf"><span>Voor mijzelf</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="zvw-step" data-name="l2" hidden>
+        <legend tabindex="-1" data-text-naaste="Woont uw naaste alleen?" data-text-mijzelf="Woont u alleen?">Woont uw naaste alleen?</legend>
+        <div class="zvw-opts zvw-opts--stack">
+          <label class="zvw-opt"><input type="radio" name="l2" value="ja"><span>Ja</span></label>
+          <label class="zvw-opt"><input type="radio" name="l2" value="nee"><span>Nee, samen met een partner of huisgenoot</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="zvw-step" data-name="l3" hidden>
+        <legend tabindex="-1">Herkent u een van deze situaties?<span class="zvw-sub">Meerdere antwoorden mogelijk.</span></legend>
+        <div class="zvw-opts zvw-opts--stack">
+          <label class="zvw-opt"><input type="checkbox" name="l3" value="nachten"><span>Onrustige nachten of 's nachts vaak uit bed</span></label>
+          <label class="zvw-opt"><input type="checkbox" name="l3" value="eten"><span>Zorgen over eten, drinken of naar het toilet gaan</span></label>
+          <label class="zvw-opt"><input type="checkbox" name="l3" value="geen"><span>Geen van beide, ik wil vooral weten dat er iemand is opgestaan</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="zvw-step" data-name="l4" hidden>
+        <legend tabindex="-1">Hoeveel woonlagen heeft de woning?</legend>
+        <div class="zvw-opts">
+          <label class="zvw-opt"><input type="radio" name="l4" value="1"><span>1 woonlaag</span></label>
+          <label class="zvw-opt"><input type="radio" name="l4" value="2"><span>2 woonlagen</span></label>
+          <label class="zvw-opt"><input type="radio" name="l4" value="3"><span>3 woonlagen</span></label>
+        </div>
+      </fieldset>
+
+      <ul class="zvw-notes" id="zvwStepNotes" aria-live="polite" hidden></ul>
       <div class="zvw-err" id="zvwErr" role="alert" hidden></div>
 
-      <div class="zvw-nav">
-        <button type="button" class="zvw-back" id="zvwBack" hidden>Vorige</button>
+      <div class="zvw-nav" id="zvwNav" hidden>
+        <button type="button" class="zvw-back" id="zvwBack">Vorige</button>
         <button type="submit" class="zvw-next" id="zvwNext">Volgende</button>
       </div>
       </form>
 
       <section class="zvw-result" id="zvwResult" aria-labelledby="zvwResH" hidden>
-        <h2 id="zvwResH" tabindex="-1">Uw aanbeveling</h2>
-
-        <div class="zvw-res-ready">
-          <span class="zvw-res-ready__chk" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4.5 12.5l5 5 10-11" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-          <p>{{ section.settings.ready_message | default: 'Uw advies is klaar ✓ – we hebben een offerte voor uw woning samengesteld.' | escape }}</p>
+        <div>
+          <h2 id="zvwResH" tabindex="-1">Uw samenstelling</h2>
+          <p class="zvw-res-lead" id="zvwResLead"></p>
         </div>
 
-        <form class="zvw-lead" id="zvwLead" novalidate data-consent-error="{% render 'zv-form-copy', key: 'consent_error' %}">
-          <h3 class="zvw-lead__h">Waar mogen we de aanbeveling naartoe sturen?</h3>
-          <p class="zvw-lead__p">We sturen de aanbeveling naar dit e-mailadres. Onze klantenservice neemt ook contact met u op.</p>
-          <div class="zvw-fld"><label for="zvwName">Naam</label><input type="text" id="zvwName" name="name" autocomplete="name" required></div>
-          <div class="zvw-fld"><label for="zvwEmail">E-mailadres</label><input type="email" id="zvwEmail" name="email" autocomplete="email" inputmode="email" required></div>
-          <div class="zvw-fld">
-            <label for="zvwPhone">Telefoonnummer</label>
-            <input type="tel" id="zvwPhone" name="phone" autocomplete="tel" inputmode="tel" placeholder="{% render 'zv-form-copy', key: 'phone_placeholder' %}" required>
-            <span class="zvw-fld__hint">Een adviseur belt u kort om het advies toe te lichten.</span>
-          </div>
-          <label class="zvw-consent"><input type="checkbox" id="zvwConsent" name="consent" required><span>{% render 'zv-form-copy', key: 'consent' %}</span></label>
-          <div class="zvw-err" id="zvwLeadErr" role="alert" hidden></div>
-          <button type="submit" class="zvw-next zvw-send" id="zvwSend">{{ section.settings.send_label | default: 'Stuur mij mijn advies' | escape }}</button>
-        </form>
-
-        <div class="zvw-done" id="zvwDone" role="status" tabindex="-1" hidden>
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <p>{{ section.settings.thankyou_message | default: 'Het advies staat in uw mailbox. Een adviseur neemt contact met u op.' | escape }}</p>
+        <div class="zvw-mode" id="zvwMode" role="radiogroup" aria-label="Huren of kopen">
+          <label><input type="radio" name="zvw-mode" value="huur" checked><span>Huren</span></label>
+          <label><input type="radio" name="zvw-mode" value="koop"><span>Kopen</span></label>
         </div>
 
-        <button type="button" class="zvw-back" id="zvwEdit">Antwoorden wijzigen</button>
+        <ul class="zvw-items" id="zvwItems"></ul>
+        <div class="zvw-price" id="zvwPrice" aria-live="polite" hidden></div>
+        <ul class="zvw-notes" id="zvwNotes" hidden></ul>
+
+        <div class="zvw-lead" id="zvwLead" role="status" hidden>
+          <h3 id="zvwLeadH"></h3>
+          <p id="zvwLeadP"></p>
+          <a class="zvw-next" id="zvwContact" href="{% render 'zv-route', key: 'contact' %}">Vraag advies aan</a>
+        </div>
+
+        <div class="zvw-err" id="zvwCartErr" role="alert" hidden></div>
+        <div class="zvw-nav">
+          <button type="button" class="zvw-back" id="zvwEdit">Antwoorden wijzigen</button>
+          <button type="button" class="zvw-next" id="zvwCart">Naar de winkelwagen</button>
+        </div>
       </section>
     </div>
   </div>
@@ -211,28 +253,37 @@
 {% stylesheet %}
 .zv-wiz {
   --ink:#1a1230; --indigo:#322469; --indigo-2:#473a86; --indigo-soft:#efecf7;
-.zv-wiz .zvw-trust { font-size:13px; font-weight:700; color:var(--indigo-2); margin:10px 0 0; }
   --cream:#fdfaf2; --paper:#fffdf8; --gold:#e4a311; --belt:#9c6c08;
   --red:#e24b4a; --rood:#c52e2f; --line:#e8e0cd; --line-2:#ded6c0; --muted:#6f6786;
   color:var(--ink); line-height:1.5; background:#fbf5e9;
 }
+.zv-wiz [hidden] { display:none !important; }
 .zv-wiz .wrap { max-width:1180px; margin:0 auto; padding:clamp(24px,3.4vw,44px) clamp(16px,3.4vw,48px); }
 .zv-wiz .zvw-card { background:var(--paper); border:1px solid var(--line); border-radius:18px; padding:clamp(18px,2.6vw,30px); box-shadow:0 26px 56px -42px rgba(26,18,48,.5); display:flex; flex-direction:column; gap:18px; max-width:860px; }
+.zv-wiz .zvw-head h1 { font-size:clamp(24px,3vw,32px); font-weight:900; letter-spacing:-.015em; line-height:1.12; color:var(--indigo); margin:0; }
 .zv-wiz .zvw-head p { font-size:15px; font-weight:600; color:var(--muted); margin:8px 0 0; max-width:620px; }
+.zv-wiz .zvw-head .zvw-trust { font-size:13px; font-weight:700; color:var(--indigo-2); margin-top:10px; }
 .zv-wiz .zvw-progress { height:6px; border-radius:99px; background:var(--indigo-soft); overflow:hidden; }
-.zv-wiz .zvw-bar { display:block; height:100%; width:25%; background:var(--indigo); border-radius:99px; transition:width .25s ease; }
+.zv-wiz .zvw-bar { display:block; height:100%; width:4%; background:var(--indigo); border-radius:99px; transition:width .25s ease; }
 .zv-wiz .zvw-count { font-size:12.5px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin:-8px 0 0; }
+.zv-wiz .zvw-qform { display:flex; flex-direction:column; gap:18px; }
 .zv-wiz fieldset { border:0; margin:0; padding:0; min-width:0; }
-.zv-wiz fieldset[hidden], .zv-wiz .zvw-err[hidden], .zv-wiz .zvw-back[hidden] { display:none; }
-.zv-wiz .zvw-opts[hidden] { display:none; }
 .zv-wiz legend { display:block; padding:0; font-size:clamp(18px,2vw,21px); font-weight:900; color:var(--indigo); letter-spacing:-.01em; line-height:1.3; margin-bottom:14px; }
-.zv-wiz legend:focus { outline:none; }
+.zv-wiz legend:focus, .zv-wiz h2:focus { outline:none; box-shadow:none; }
 .zv-wiz .zvw-sub { display:block; margin-top:2px; font-size:13.5px; font-weight:700; color:var(--muted); letter-spacing:0; }
+.zv-wiz .zvw-hint { font-size:13px; font-weight:600; color:var(--muted); margin:-6px 0 12px; }
+.zv-wiz .zvw-gate { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.zv-wiz .zvw-gate__card { display:flex; flex-direction:column; align-items:flex-start; gap:6px; text-align:left; font-family:inherit; color:var(--indigo); background:#fff; border:1.5px solid var(--line-2); border-radius:16px; padding:20px; cursor:pointer; transition:border-color .14s,background .14s; }
+.zv-wiz .zvw-gate__card:hover, .zv-wiz .zvw-gate__card.is-on { border-color:var(--indigo); background:var(--indigo-soft); }
+.zv-wiz .zvw-gate__card:focus-visible { outline:2px solid var(--indigo); outline-offset:3px; }
+.zv-wiz .zvw-gate__ic { width:44px; height:44px; border-radius:12px; background:var(--indigo-soft); display:grid; place-items:center; margin-bottom:6px; }
+.zv-wiz .zvw-gate__card:hover .zvw-gate__ic, .zv-wiz .zvw-gate__card.is-on .zvw-gate__ic { background:#fff; }
+.zv-wiz .zvw-gate__ic svg { width:25px; height:25px; }
+.zv-wiz .zvw-gate__t { font-size:19px; font-weight:900; letter-spacing:-.01em; line-height:1.2; }
+.zv-wiz .zvw-gate__d { font-size:14.5px; font-weight:600; color:var(--muted); line-height:1.4; }
 .zv-wiz .zvw-opts { display:flex; flex-wrap:wrap; gap:10px; }
 .zv-wiz .zvw-opts--stack { flex-direction:column; align-items:stretch; }
-.zv-wiz .zvw-opts--stack .zvw-opt { align-items:flex-start; line-height:1.35; }
-.zv-wiz .zvw-opts--stack .zvw-opt input { margin-top:2px; }
-.zv-wiz .zvw-opt { display:inline-flex; align-items:center; gap:9px; font-size:15px; font-weight:800; color:var(--indigo); background:#fff; border:1.5px solid var(--line-2); border-radius:12px; padding:12px 16px; cursor:pointer; transition:border-color .14s,background .14s; }
+.zv-wiz .zvw-opt { display:inline-flex; align-items:center; gap:9px; font-size:15px; font-weight:800; color:var(--indigo); background:#fff; border:1.5px solid var(--line-2); border-radius:12px; padding:12px 16px; cursor:pointer; line-height:1.35; transition:border-color .14s,background .14s; }
 .zv-wiz .zvw-opt:hover { border-color:var(--indigo); }
 .zv-wiz .zvw-opt input { width:18px; height:18px; margin:0; flex:none; accent-color:var(--indigo); }
 .zv-wiz .zvw-opt:has(input:checked) { border-color:var(--indigo); background:var(--indigo-soft); }
@@ -240,46 +291,39 @@
 .zv-wiz .is-missing legend { color:var(--rood); }
 .zv-wiz .is-missing .zvw-opt { border-color:var(--red); }
 .zv-wiz .zvw-err { font-size:13.5px; font-weight:700; color:var(--rood); }
-.zv-wiz .zvw-fld__hint { font-size:12.5px; font-weight:600; color:var(--muted); margin:-6px 0 4px; display:block; }
-.zv-wiz .zvw-head h1 { font-size:clamp(24px,3vw,32px); font-weight:900; letter-spacing:-.015em; line-height:1.12; color:var(--indigo); margin:0; }
-.zv-wiz .zvw-qform { display:flex; flex-direction:column; gap:18px; }
-.zv-wiz .zvw-result { display:flex; flex-direction:column; gap:16px; }
-.zv-wiz .zvw-result[hidden], .zv-wiz .zvw-qform[hidden], .zv-wiz .zvw-lead[hidden], .zv-wiz .zvw-done[hidden], .zv-wiz .zvw-back[hidden] { display:none; }
-.zv-wiz .zvw-result h2 { font-size:clamp(19px,2.2vw,23px); font-weight:900; letter-spacing:-.01em; color:var(--indigo); margin:0; }
-.zv-wiz .zvw-result h2:focus, .zv-wiz .zvw-done:focus { outline:none; }
-.zv-wiz .zvw-res-ready { display:flex; align-items:center; gap:14px; padding:14px 18px; background:var(--indigo-soft); border-radius:14px; }
-.zv-wiz .zvw-res-ready__chk { flex:none; width:32px; height:32px; border-radius:50%; background:#fff; color:var(--indigo); display:grid; place-items:center; }
-.zv-wiz .zvw-res-ready__chk svg { width:17px; height:17px; }
-.zv-wiz .zvw-res-ready p { margin:0; font-size:clamp(17px,2vw,20px); font-weight:900; letter-spacing:-.01em; line-height:1.3; color:var(--indigo); }
-.zv-wiz .zvw-lead { display:flex; flex-direction:column; gap:12px; padding-top:18px; border-top:1px solid var(--line); }
-.zv-wiz .zvw-lead__h { font-size:17px; font-weight:900; color:var(--indigo); margin:0; }
-.zv-wiz .zvw-lead__p { font-size:14px; font-weight:600; color:var(--muted); margin:-6px 0 0; }
-.zv-wiz .zvw-fld { display:flex; flex-direction:column; gap:5px; max-width:420px; }
-.zv-wiz .zvw-fld label { font-size:13.5px; font-weight:800; color:var(--indigo); }
-.zv-wiz .zvw-fld input { font-family:inherit; font-size:15.5px; font-weight:600; color:var(--ink); border:1.5px solid var(--line-2); border-radius:10px; padding:12px 13px; background:#fff; }
-.zv-wiz .zvw-fld input:focus-visible, .zv-wiz .zvw-consent input:focus-visible { outline:2px solid var(--indigo); outline-offset:2px; }
-.zv-wiz .zvw-fld.is-invalid input { border-color:var(--red); }
-.zv-wiz .zvw-fld.is-invalid label { color:var(--rood); }
-.zv-wiz .zvw-consent { display:flex; align-items:flex-start; gap:10px; cursor:pointer; max-width:560px; }
-.zv-wiz .zvw-consent input { width:18px; height:18px; margin-top:2px; flex:none; accent-color:var(--indigo); }
-.zv-wiz .zvw-consent span { font-size:13px; font-weight:600; color:var(--muted); line-height:1.45; }
-.zv-wiz .zvw-consent a { color:var(--indigo); font-weight:800; }
-.zv-wiz .zvw-consent.is-invalid span { color:var(--rood); }
-.zv-wiz .zvw-send { align-self:flex-start; }
-.zv-wiz .zvw-send[disabled] { opacity:.6; cursor:default; }
-.zv-wiz .zvw-done { display:flex; align-items:flex-start; gap:10px; padding:14px 16px; background:#eaf6ef; border:1.5px solid #2f8f5b; border-radius:14px; color:#1d6b42; font-weight:700; }
-.zv-wiz .zvw-done svg { width:20px; height:20px; flex:none; margin-top:2px; }
-.zv-wiz .zvw-done p { margin:0; font-size:15px; }
-.zv-wiz #zvwEdit { align-self:flex-start; }
+.zv-wiz .zvw-notes { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+.zv-wiz .zvw-notes li { font-size:13.5px; font-weight:600; line-height:1.45; color:var(--indigo); background:var(--indigo-soft); border-radius:12px; padding:10px 14px; }
 .zv-wiz .zvw-nav { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
-.zv-wiz .zvw-next, .zv-wiz .zvw-back { font-family:inherit; font-size:15.5px; font-weight:800; border-radius:13px; padding:14px 22px; cursor:pointer; }
-.zv-wiz .zvw-next { color:var(--ink); background:var(--gold); border:none; box-shadow:0 2px 0 var(--belt); transition:transform .14s,box-shadow .14s; }
+.zv-wiz .zvw-next, .zv-wiz .zvw-back { font-family:inherit; font-size:15.5px; font-weight:800; line-height:1.3; border-radius:13px; padding:14px 22px; cursor:pointer; text-decoration:none; }
+.zv-wiz .zvw-next { display:inline-block; color:var(--ink); background:var(--gold); border:none; box-shadow:0 2px 0 var(--belt); transition:transform .14s,box-shadow .14s; }
 .zv-wiz .zvw-next:hover { transform:translateY(-1px); box-shadow:0 4px 0 var(--belt),0 12px 24px -12px rgba(180,126,10,.7); }
+.zv-wiz .zvw-next[disabled] { opacity:.6; cursor:default; transform:none; box-shadow:0 2px 0 var(--belt); }
 .zv-wiz .zvw-back { color:var(--indigo); background:#fff; border:1.5px solid var(--line-2); }
 .zv-wiz .zvw-back:hover { border-color:var(--indigo); }
 .zv-wiz .zvw-next:focus-visible, .zv-wiz .zvw-back:focus-visible { outline:2px solid var(--indigo); outline-offset:3px; }
-@media(max-width:520px){ .zv-wiz .zvw-send, .zv-wiz #zvwEdit { align-self:stretch; text-align:center; } .zv-wiz .zvw-fld { max-width:none; } .zv-wiz .zvw-opt { flex:1 1 100%; } .zv-wiz .zvw-nav { flex-direction:column-reverse; align-items:stretch; } .zv-wiz .zvw-next, .zv-wiz .zvw-back { text-align:center; } }
-@media(prefers-reduced-motion:reduce){ .zv-wiz .zvw-bar { transition:none; } }
+.zv-wiz .zvw-result { display:flex; flex-direction:column; gap:16px; }
+.zv-wiz .zvw-result h2 { font-size:clamp(19px,2.2vw,23px); font-weight:900; letter-spacing:-.01em; color:var(--indigo); margin:0; }
+.zv-wiz .zvw-res-lead { font-size:15px; font-weight:600; color:var(--muted); margin:4px 0 0; }
+.zv-wiz .zvw-mode { display:inline-flex; align-self:flex-start; gap:2px; padding:3px; background:var(--cream); border:1.5px solid var(--line-2); border-radius:999px; }
+.zv-wiz .zvw-mode label { position:relative; cursor:pointer; }
+.zv-wiz .zvw-mode input { position:absolute; opacity:0; width:1px; height:1px; margin:0; }
+.zv-wiz .zvw-mode span { display:block; padding:8px 22px; border-radius:999px; font-size:14px; font-weight:800; line-height:1.2; color:var(--muted); }
+.zv-wiz .zvw-mode input:checked + span { background:var(--indigo); color:#fff; }
+.zv-wiz .zvw-mode input:focus-visible + span { outline:2px solid var(--indigo); outline-offset:2px; }
+.zv-wiz .zvw-items { list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:14px; background:#fff; overflow:hidden; }
+.zv-wiz .zvw-items li { display:grid; grid-template-columns:44px minmax(0,1fr); gap:10px; align-items:baseline; padding:13px 16px; }
+.zv-wiz .zvw-items li + li { border-top:1px solid var(--line); }
+.zv-wiz .zvw-items .q { font-size:14px; font-weight:800; color:var(--muted); white-space:nowrap; }
+.zv-wiz .zvw-items b { display:block; font-size:15.5px; font-weight:800; color:var(--indigo); line-height:1.3; }
+.zv-wiz .zvw-items small { display:block; font-size:13px; font-weight:600; color:var(--muted); line-height:1.4; margin-top:2px; }
+.zv-wiz .zvw-price b { display:block; font-size:19px; font-weight:900; color:var(--indigo); letter-spacing:-.01em; line-height:1.3; }
+.zv-wiz .zvw-price small { display:block; font-size:13px; font-weight:600; color:var(--muted); margin-top:4px; }
+.zv-wiz .zvw-lead { padding:18px; background:var(--indigo-soft); border-radius:14px; }
+.zv-wiz .zvw-lead h3 { font-size:17px; font-weight:900; color:var(--indigo); margin:0 0 4px; }
+.zv-wiz .zvw-lead p { font-size:14.5px; font-weight:600; color:var(--indigo); margin:0 0 14px; }
+@media(max-width:620px){ .zv-wiz .zvw-gate { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:520px){ .zv-wiz .zvw-opt { flex:1 1 100%; } .zv-wiz .zvw-nav { flex-direction:column-reverse; align-items:stretch; } .zv-wiz .zvw-next, .zv-wiz .zvw-back { text-align:center; } .zv-wiz .zvw-lead .zvw-next { display:block; } .zv-wiz .zvw-mode { align-self:stretch; } .zv-wiz .zvw-mode label { flex:1; text-align:center; } }
+@media(prefers-reduced-motion:reduce){ .zv-wiz .zvw-bar, .zv-wiz .zvw-next { transition:none; } }
 {% endstylesheet %}
 
 {% schema %}
@@ -287,11 +331,39 @@
   "name": "Zelf samenstellen wizard",
   "tag": "section",
   "settings": [
-    { "type": "text", "id": "title", "label": "Titel", "default": "Stel uw beveiliging samen" },
-    { "type": "textarea", "id": "lead", "label": "Introductie", "default": "Beantwoord een paar korte vragen en ontvang de aanbeveling voor uw woning per e-mail." },
-    { "type": "textarea", "id": "ready_message", "label": "Melding: advies klaar", "default": "Uw advies is klaar ✓ – we hebben een offerte voor uw woning samengesteld." },
-    { "type": "text", "id": "send_label", "label": "Knoptekst versturen", "default": "Stuur mij mijn advies" },
-    { "type": "textarea", "id": "thankyou_message", "label": "Bedanktekst na versturen", "default": "Het advies staat in uw mailbox. Een adviseur neemt contact met u op." }
+    { "type": "text", "id": "title", "label": "Titel", "default": "Stel uw pakket samen" },
+    { "type": "textarea", "id": "lead", "label": "Introductie", "default": "Beantwoord een paar korte vragen. Wij stellen een passend pakket voor uw situatie samen." },
+    { "type": "text", "id": "trust_text", "label": "Vertrouwensregel", "info": "Leeg = niet tonen. Vul alleen een aantoonbare bewering in." },
+    { "type": "header", "content": "Mijn Thuis: aannames" },
+    {
+      "type": "select",
+      "id": "mt_base_package",
+      "label": "Basispakket alarmtak",
+      "options": [
+        { "value": "guard", "label": "Mijn Thuis Protect" },
+        { "value": "secure", "label": "Mijn Thuis Alert" }
+      ],
+      "default": "guard",
+      "info": "AANNAME, te bevestigen door Levi/Robi. De extra sensoren worden geteld bovenop de inhoud van Protect (2 deur/raamsensoren, 1 rookmelder); kiest u een ander pakket, laat de telling dan nakijken."
+    },
+    {
+      "type": "textarea",
+      "id": "mt_base_contents",
+      "label": "Inhoud basispakket",
+      "default": "Centrale, codebedienpaneel, rookmelder, fotobewegingsmelder en 2 deur/raamsensoren"
+    },
+    {
+      "type": "select",
+      "id": "buitencamera_default",
+      "label": "Type buitencamera bij \"Hoeveel buitencamera's\"",
+      "options": [
+        { "value": "buitencamera_wifi", "label": "Buitencamera wifi" },
+        { "value": "buitencamera_dome", "label": "Buitencamera dome" },
+        { "value": "buitencamera_floodlight", "label": "Buitencamera met schijnwerper" }
+      ],
+      "default": "buitencamera_wifi",
+      "info": "AANNAME, te bevestigen door Levi/Robi."
+    }
   ],
   "presets": [{ "name": "Zelf samenstellen wizard" }]
 }

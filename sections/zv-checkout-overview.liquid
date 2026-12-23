@@ -188,6 +188,7 @@
   assign zv_rider_variant_id_list = zv_rider_variant_ids | remove_first: '|' | split: '|'
   assign today_cents = 0
   assign true_month_cents = 0
+  assign component_huur_list = '|' | append: zv_component_huur_handles | append: '|'
   assign install_line_item = nil
   assign pkg_line_item = nil
   assign pkg_item_fk = blank
@@ -290,12 +291,14 @@
       zv_promo_package_qty. addon_month_cents is its own variable on purpose: chaining times/
       divided_by onto true_month_cents would apply them to the whole accumulator. The rider is
       kept at quantity zv_promo_package_qty, so one unit price. How Odoo bills them from month 4
-      is still open (unresolved.ODOO_ADDON_BILLING), not decided here.
+      is still open (unresolved.ODOO_ADDON_BILLING), not decided here. The offertewizard's rented
+      components (2026-12-23) are the same kind of line, matched on the line's own handle.
     endcomment
+    assign item_handle_key = '|' | append: item.product.handle | append: '|'
     if zv_ontzorg_variant_id_list contains item_vid
       assign true_month_cents = true_month_cents | plus: item.original_price
     endif
-    if item.variant_id == zv_addon_videodeurbel_variant_id or item.variant_id == zv_addon_afstandsbediening_variant_id
+    if item.variant_id == zv_addon_videodeurbel_variant_id or item.variant_id == zv_addon_afstandsbediening_variant_id or component_huur_list contains item_handle_key
       assign addon_month_cents = item.original_price | times: item.quantity | divided_by: zv_promo_package_qty
       assign true_month_cents = true_month_cents | plus: addon_month_cents
     endif
@@ -772,7 +775,7 @@
       assign ov_huren_orig_cents = 0
       for item in sorted_items
         capture cg_group
-          render 'zv-cart-line-group', item: item, sub_type: sub_type, sub_tag: sub_tag, woning_ids: woning_variant_id_list, ontzorg_ids: zv_ontzorg_variant_id_list, rider_ids: zv_rider_variant_id_list, addon_videodeurbel_id: zv_addon_videodeurbel_variant_id, addon_afstandsbediening_id: zv_addon_afstandsbediening_variant_id
+          render 'zv-cart-line-group', item: item, sub_type: sub_type, sub_tag: sub_tag, woning_ids: woning_variant_id_list, ontzorg_ids: zv_ontzorg_variant_id_list, rider_ids: zv_rider_variant_id_list, addon_videodeurbel_id: zv_addon_videodeurbel_variant_id, addon_afstandsbediening_id: zv_addon_afstandsbediening_variant_id, component_huur_handles: zv_component_huur_handles
         endcapture
         assign cg_group = cg_group | strip
         if cg_group == 'huren'
